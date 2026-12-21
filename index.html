@@ -44,12 +44,26 @@
   h1{font-size:clamp(2rem,4.5vw,3.1rem);line-height:1.08;margin:18px 0 12px;letter-spacing:-.03em;font-weight:750;
      background:linear-gradient(100deg,var(--txt) 20%,var(--accent) 55%,var(--accent-2) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
   .lede{color:var(--sub);max-width:860px;margin:0;font-size:1.02rem}
+  .lede + .lede{margin-top:8px;font-size:.95rem}
+  .lede strong{color:var(--txt);font-weight:600}
   .lede a{color:var(--accent);text-decoration:none;border-bottom:1px dashed color-mix(in srgb,var(--accent) 45%,transparent)}
   .lede a:hover{border-bottom-style:solid}
   .stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
   .stat{display:flex;align-items:baseline;gap:7px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);backdrop-filter:blur(10px)}
   .stat b{font-size:1.05rem;font-variant-numeric:tabular-nums}
   .stat span{color:var(--sub);font-size:.78rem}
+
+  /* plain-language guide */
+  details.guide{margin-top:18px;max-width:980px;border:1px solid var(--line);border-radius:14px;background:var(--card);backdrop-filter:blur(10px);padding:0 16px}
+  details.guide summary{cursor:pointer;padding:12px 2px;font-size:.86rem;font-weight:550;color:var(--accent);list-style:none;display:flex;align-items:center;gap:8px}
+  details.guide summary::-webkit-details-marker{display:none}
+  details.guide summary::before{content:"+";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--line-2);font-weight:600;line-height:1;color:var(--sub);transition:transform .2s var(--ease)}
+  details.guide[open] summary::before{content:"–";transform:rotate(180deg)}
+  details.guide[open] summary{border-bottom:1px solid var(--line);margin-bottom:12px}
+  .gloss{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 22px;margin:0 0 14px;padding:0}
+  .gloss > div{padding:2px 0}
+  .gloss dt{font-size:.82rem;font-weight:650;color:var(--txt);margin:0 0 2px}
+  .gloss dd{margin:0;font-size:.82rem;line-height:1.5;color:var(--sub)}
 
   main{max-width:1280px;margin:0 auto;padding:0 28px 80px}
 
@@ -110,7 +124,7 @@
   .b.rep{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent)}
   .b.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
   .meta{margin:0;color:var(--sub);font-size:.79rem;font-variant-numeric:tabular-nums;line-height:1.45}
-  .host{color:var(--sub);font-size:.76rem;opacity:.85}
+  .host{color:var(--sub);font-size:.76rem;opacity:.85;margin:0}
   .fixbox{border-left:2px solid var(--warn);padding:5px 9px;color:#e8cd86;font-size:.75rem;background:rgba(227,179,65,.07);border-radius:5px}
   .fixbox.bad{border-color:var(--bad);color:#ff9c9c;background:rgba(255,107,107,.07)}
   .open{margin-top:auto;padding-top:6px;color:var(--accent);font-size:.8rem;font-weight:550;display:inline-flex;align-items:center;gap:5px}
@@ -126,36 +140,55 @@
 <div class="bg"><span></span></div>
 <header>
   <span class="eyebrow"><i></i> 8-World Voxel Art Benchmark</span>
-  <h1>Voxel Worlds on DGX Spark&nbsp;&amp;&nbsp;Mac</h1>
-  <p class="lede">Self-contained Three.js voxel worlds produced by local models from the
-  <a href="https://github.com/ivanfioravanti/8-world-voxel-benchmark">8-World Voxel Art Benchmark</a> prompts.
-  Standard vs looped runs across DeepSeek-V4.1-Flash-1214, Muse-Glimmer-1.5, Qwen4 35B-A3B, Qwen3.8-Flash-Next
-  and Inkling 2 Mini. Click any card to open the live world.</p>
+  <h1>Voxel worlds, built by local&nbsp;models</h1>
+  <p class="lede">Every model gets the same short brief: write one self-contained web page that draws a 3-D scene out of
+  cube-shaped <strong>voxels</strong>. We open every result in a real browser and record whether it actually renders,
+  how long the model took, and how much text it wrote. The briefs come from the
+  <a href="https://github.com/ivanfioravanti/8-world-voxel-benchmark">8-World Voxel Art Benchmark</a>.</p>
+  <p class="lede">Click any card to open the live world. Models are compared in two setups:
+  <strong>standard</strong> (the usual way) and <strong>looped</strong> (a plug-in makes the model repeat part of its
+  own layers three or four times before writing each piece of text).</p>
   <div class="stats">
-    <div class="stat"><b id="s-runs">—</b><span>runs</span></div>
+    <div class="stat"><b id="s-runs">—</b><span>results</span></div>
     <div class="stat"><b id="s-models">—</b><span>models</span></div>
     <div class="stat"><b id="s-worlds">—</b><span>worlds</span></div>
-    <div class="stat"><b id="s-ok">—</b><span>load clean</span></div>
+    <div class="stat"><b id="s-ok">—</b><span>open without errors</span></div>
   </div>
+  <details class="guide">
+    <summary>What the words mean — plain-language guide</summary>
+    <dl class="gloss">
+      <div><dt>Voxels</dt><dd>Tiny 3-D cubes. A voxel scene is assembled from thousands of them on a grid, like LEGO bricks.</dd></div>
+      <div><dt>Tokens</dt><dd>The small chunks of text a model writes — usually about three quarters of a word.</dd></div>
+      <div><dt>Output tokens</dt><dd>Everything the model wrote to produce the page, including text it thinks silently before the code appears.</dd></div>
+      <div><dt>Thinking tokens</dt><dd>Internal reasoning the model does before answering. Most engines hide it from the page but still count it in the time and the size of the run.</dd></div>
+      <div><dt>Reasoning effort</dt><dd>How hard the model is asked to think: medium, high or extra-high (“xhigh”). Higher settings usually mean more text and a longer run. “Not recorded” means the setting was not logged for that run.</dd></div>
+      <div><dt>Thinking cap</dt><dd>A ceiling on how many thinking tokens are allowed. “No cap” means the engine's own default applies.</dd></div>
+      <div><dt>Looped 3 times / 4 times</dt><dd>An add-on re-runs a block of the model's own layers three or four times for each piece of text. It is extra computation inside the model, not extra prompting.</dd></div>
+      <div><dt>Standard setup</dt><dd>The model runs the ordinary way: each piece of text passes through its layers once, with no repeat.</dd></div>
+      <div><dt>Repaired by hand</dt><dd>The generated page broke in the browser. A person applied one small, documented fix (printed on the card) so the intended world can be seen. The original output is kept, not hidden.</dd></div>
+      <div><dt>Context window</dt><dd>The maximum amount of text a model can consider at once (for example 320,000 tokens). The brief itself is short; the figure is the setting the server ran with.</dd></div>
+      <div><dt>DGX Spark, TensorFold, Sushi, mtplx</dt><dd>The hardware and software engines used to run the models. A DGX Spark is a small desktop AI computer.</dd></div>
+    </dl>
+  </details>
 </header>
 <main>
   <div class="toolbar" role="search">
     <div class="controls">
-      <div class="field"><label for="fq">Search</label><input class="control" type="search" id="fq" placeholder="arm, world, host, model…" autocomplete="off"></div>
+      <div class="field"><label for="fq">Search</label><input class="control" type="search" id="fq" placeholder="world, model, setup, hardware…" autocomplete="off"></div>
       <div class="field"><label for="fm">Model</label><select class="control" id="fm"><option value="">All models</option></select></div>
       <div class="field"><label for="fw">World</label><select class="control" id="fw"><option value="">All worlds</option></select></div>
-      <div class="field"><label for="fmode">Mode</label><select class="control" id="fmode"><option value="">All modes</option><option value="standard">Standard</option><option value="looped">Looped</option></select></div>
-      <div class="field"><label for="feff">Reasoning</label><select class="control" id="feff"><option value="">Any effort</option></select></div>
-      <div class="field"><label for="fs">Status</label><select class="control" id="fs"><option value="valid">Working + repaired</option><option value="working">Working only</option><option value="repaired">Repaired only</option><option value="broken">Broken only</option><option value="">All runs</option></select></div>
+      <div class="field"><label for="fmode">Setup</label><select class="control" id="fmode"><option value="">Any setup</option><option value="standard">Standard (no loop)</option><option value="looped">Looped (layers repeated)</option></select></div>
+      <div class="field"><label for="feff">Reasoning effort</label><select class="control" id="feff"><option value="">Any effort</option></select></div>
+      <div class="field"><label for="fs">Result</label><select class="control" id="fs"><option value="valid">Works (incl. fixed)</option><option value="working">Works as generated</option><option value="repaired">Fixed by hand</option><option value="broken">Does not render</option><option value="">Everything</option></select></div>
     </div>
     <div class="statusline">
       <span class="statusleft">
-        <b id="count">—</b> runs match
+        <b id="count">—</b> results shown
         <span>· sorted by</span>
         <select class="control mini" id="sort" aria-label="Sort by">
           <option value="model">model</option>
-          <option value="tokens-desc">tokens ↓</option>
-          <option value="tokens-asc">tokens ↑</option>
+          <option value="tokens-desc">most tokens</option>
+          <option value="tokens-asc">fewest tokens</option>
           <option value="reasoning">reasoning effort</option>
           <option value="world">world</option>
         </select>
@@ -182,7 +215,9 @@ const uniq = key => [...new Set(DATA.map(d => d[key]).filter(Boolean))].sort();
 uniq('model').forEach(m => fm.add(new Option(m, m)));
 const worldTitle = w => (DATA.find(d => d.world === w) || {}).world_title || w;
 uniq('world').forEach(w => fw.add(new Option(worldTitle(w), w)));
-['medium','high','xhigh','unrecorded'].forEach(e => { if (DATA.some(d => d.effort === e)) feff.add(new Option(e, e)); });
+const EFFORT_ORDER=['medium','high','xhigh','default','unrecorded'];
+const EFFORT_NAME={medium:'Medium',high:'High',xhigh:'Extra high (xhigh)',default:'Default (not specified)',unrecorded:'Not recorded'};
+EFFORT_ORDER.forEach(e => { if (DATA.some(d => d.effort === e)) feff.add(new Option(EFFORT_NAME[e]||e, e)); });
 
 $('sort').addEventListener('change', e => { sortBy = e.target.value; render(); });
 // stats header
@@ -191,20 +226,41 @@ $('s-models').textContent = uniq('model').length;
 $('s-worlds').textContent = uniq('world').length;
 $('s-ok').textContent = DATA.filter(d => d.status !== 'broken').length + '/' + DATA.length;
 
+const EFFORT_TEXT={medium:'reasoning: medium',high:'reasoning: high',xhigh:'reasoning: extra high',default:'reasoning: default (unspecified)',unrecorded:'reasoning effort not recorded'};
+function loopTimes(d){ if(d.mode!=='looped') return null; return /loop4|4-pass/.test(d.arm||'')?4:3; }
+function setupLabel(d){ return d.mode==='looped' ? 'looped '+loopTimes(d)+' times' : 'standard, no loop'; }
+const HOST_NAME={
+  '2x DGX Spark (TensorFold, 256k ctx)':'two DGX Spark machines · TensorFold engine · 256k-token context window',
+  '2x DGX Spark (TensorFold)':'two DGX Spark machines · TensorFold engine',
+  '1x DGX Spark (8 streams, 320k ctx)':'one DGX Spark · 8 requests in parallel · 320k-token context window',
+  'Mac (Sushi STQ)':'Mac · Sushi engine (STQ model format)',
+  'Mac (mtplx)':'Mac · mtplx engine'
+};
+const hostLabel=h=>HOST_NAME[h]||h||'hardware not recorded';
+function capLabel(d){
+  if (d.think == null) return 'thinking cap not recorded';
+  return d.think === 0 ? 'no thinking cap' : 'thinking cap '+fmt(d.think)+' tokens';
+}
+function effLabel(d){ return EFFORT_TEXT[d.effort] || 'reasoning effort not recorded'; }
+const STATUS_TEXT={working:'renders cleanly',repaired:'fixed by hand',broken:'does not render'};
+function duration(s){
+  if (s==null) return '';
+  const t=Math.round(s);
+  if (t<90) return t+' seconds';
+  const m=Math.floor(t/60), sec=t%60;
+  return sec ? m+' min '+sec+' s' : m+' min';
+}
 function metaLine(d){
   const bits=[];
-  if (d.tokens!=null) bits.push(fmt(d.tokens)+' tok');
-  if (d.reasoning!=null) bits.push(fmt(d.reasoning)+' reasoning');
-  if (d.wall_s!=null) bits.push(Math.round(d.wall_s)+' s');
+  if (d.tokens!=null) bits.push(fmt(d.tokens)+' output tokens');
+  if (d.reasoning!=null) bits.push(fmt(d.reasoning)+' thinking tokens');
+  if (d.wall_s!=null) bits.push(duration(d.wall_s));
   if (d.voxels) bits.push(fmt(d.voxels)+' voxels');
   if (d.colours!=null) bits.push(d.colours+' colours');
   return bits.join(' · ');
 }
-function effLabel(d){
-  if (!d.effort) return 'reasoning n/a';
-  let s = d.effort;
-  if (d.think!=null) s += ' · think ' + fmt(d.think) + (d.think===0 ? ' uncapped' : '');
-  return s;
+function searchText(d){
+  return [d.id,d.arm,d.world_title,d.world,d.model,hostLabel(d.host),setupLabel(d),effLabel(d),capLabel(d),STATUS_TEXT[d.status]||d.status,d.fix,d.note].join(' ').toLowerCase();
 }
 function isFiltered(){ return fm.value||fw.value||fmode.value||feff.value||fs.value!=='valid'||fq.value.trim()||sortBy!=='model'; }
 function render(){
@@ -220,10 +276,10 @@ function render(){
       if (fs.value==='valid') { if (d.status==='broken') return false; }
       else if (d.status!==fs.value) return false;
     }
-    if (q && !(d.id+' '+d.arm+' '+d.world_title+' '+d.world+' '+d.model+' '+d.host+' '+d.mode+' '+(d.effort||'')).toLowerCase().includes(q)) return false;
+    if (q && !searchText(d).includes(q)) return false;
     return true;
   });
-  const effOrder={medium:1,high:2,xhigh:3,unrecorded:4};
+  const effOrder={medium:1,high:2,xhigh:3,default:4,unrecorded:5};
   if (sortBy==='model') rows.sort((a,b)=>a.model.localeCompare(b.model)||a.world.localeCompare(b.world));
   else if (sortBy==='world') rows.sort((a,b)=>(a.world_title||a.world).localeCompare(b.world_title||b.world));
   else if (sortBy==='tokens-desc') rows.sort((a,b)=>(b.tokens||0)-(a.tokens||0));
@@ -233,16 +289,18 @@ function render(){
   // active filter chips
   activechips.innerHTML='';
   const chip = (label)=>{ const s=document.createElement('span'); s.className='chip on'; s.textContent=label; activechips.appendChild(s); };
-  if (fm.value) chip(fm.value); if (fw.value) chip(worldTitle(fw.value)); if (fmode.value) chip(fmode.value);
-  if (feff.value) chip('reasoning '+feff.value); if (fs.value!=='valid') chip(fs.value?fs.value:'all runs'); if (q) chip('"'+fq.value.trim()+'"');
+  if (fm.value) chip(fm.value); if (fw.value) chip(worldTitle(fw.value)); if (fmode.value) chip(fmode.value==='looped'?'looped setup':'standard setup');
+  if (feff.value) chip('reasoning: '+(EFFORT_NAME[feff.value]||feff.value)); if (fs.value!=='valid') chip(fs.value?STATUS_TEXT[fs.value]||fs.value:'everything'); if (q) chip('"'+fq.value.trim()+'"');
 
   countEl.textContent = rows.length + ' of ' + DATA.length;
   grid.innerHTML='';
-  if (!rows.length) { grid.innerHTML='<div class="empty">No runs match these filters — try clearing a few.</div>'; return; }
+  if (!rows.length) { grid.innerHTML='<div class="empty">No results match these filters — try clearing a few.</div>'; return; }
   rows.forEach((d,idx) => {
     const a=document.createElement('a'); a.className='card'; a.href=d.href; a.style.setProperty('--i', idx);
-    const stMap={working:'ok',repaired:'rep',broken:'bad'}, stLabel={working:'working',repaired:'repaired',broken:'broken'};
-    const modeBadge = d.mode==='looped' ? '<span class="b loop">looped</span>' : '<span class="b stock">standard</span>';
+    const stMap={working:'ok',repaired:'rep',broken:'bad'};
+    const modeBadge = d.mode==='looped'
+      ? `<span class="b loop">looped ${loopTimes(d)} times</span>`
+      : `<span class="b stock">standard, no loop</span>`;
     const thumb = (d.status!=='broken' && d.thumb)
       ? `<div class="thumb"><img src="${d.thumb}" alt="" loading="lazy"></div>`
       : `<div class="nothumb">${(d.fix||'page did not render').replace(/</g,'&lt;')}</div>`;
@@ -252,10 +310,10 @@ function render(){
       <div class="badges">
         <span class="b model">${d.model}</span>${modeBadge}
         <span class="b eff">${effLabel(d)}</span>
-        <span class="b ${stMap[d.status]||''}">${stLabel[d.status]||d.status}</span>
+        <span class="b ${stMap[d.status]||''}">${STATUS_TEXT[d.status]||d.status}</span>
       </div>
       <p class="meta">${metaLine(d)}</p>
-      <p class="host">${d.arm} · ${d.host}</p>
+      <p class="host">${capLabel(d)} · ${hostLabel(d.host)}</p>
       ${fixHtml}
       <span class="open">open this world</span>
     </div>`;
