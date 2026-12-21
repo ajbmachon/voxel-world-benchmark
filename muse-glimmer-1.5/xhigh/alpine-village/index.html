@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Alpine Village — Voxel Art at Dusk</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:#fff; background:#1a1240; }
+  #scene-container { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  .header { position:fixed; top:22px; left:24px; z-index:10; pointer-events:none; max-width:460px; }
+  .badge { display:inline-flex; gap:8px; align-items:center; padding:7px 12px; border-radius:999px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); backdrop-filter: blur(12px); font-size:12px; letter-spacing:.14em; text-transform:uppercase; font-weight:700; }
+  .badge i { width:8px; height:8px; border-radius:50%; background:#ffcf6b; box-shadow:0 0 14px #ffcf6b; display:block; }
+  h1 { margin-top:14px; font-size:clamp(34px, 5vw, 64px); line-height:.95; letter-spacing:-.04em; text-shadow:0 10px 30px rgba(0,0,0,.45); }
+  h1 span { background:linear-gradient(90deg,#ffd166,#ff8f4d,#ff5a8a); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .subtitle { margin-top:12px; font-size:15px; line-height:1.55; color:rgba(255,255,255,.86); text-shadow:0 4px 16px rgba(0,0,0,.6); }
+
+  .info-card { position:fixed; top:22px; right:22px; z-index:10; width:280px; padding:18px; border-radius:20px; background:rgba(18,14,42,.55); border:1px solid rgba(255,255,255,.18); backdrop-filter:blur(16px); box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  .info-card h2 { font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:#ffd166; margin-bottom:10px; }
+  .info-card p { font-size:13.5px; line-height:1.55; color:rgba(255,255,255,.88); }
+  .info-card ul { margin:13px 0 0; padding-left:18px; font-size:13px; line-height:1.75; color:rgba(255,255,255,.78); }
+  #voxelInfo { margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,.14); color:#ffe8a8; min-height:38px; }
+
+  .controls-panel { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:10; display:flex; flex-wrap:wrap; justify-content:center; gap:10px; max-width:min(1100px, 94vw); padding:12px; border-radius:22px; background:rgba(18,14,42,.58); border:1px solid rgba(255,255,255,.18); backdrop-filter:blur(16px); box-shadow:0 20px 50px rgba(0,0,0,.4); }
+  .group { display:flex; gap:6px; align-items:center; padding:5px; border-radius:999px; background:rgba(255,255,255,.07); }
+  .group-label { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,.65); font-weight:800; padding:0 6px 0 8px; }
+  button { appearance:none; border:1px solid transparent; border-radius:999px; padding:9px 13px; background:transparent; color:#fff; font:700 13px/1 Inter, system-ui, sans-serif; cursor:pointer; transition:.18s; white-space:nowrap; }
+  button:hover { background:rgba(255,255,255,.14); transform:translateY(-1px); }
+  button.active { background:linear-gradient(90deg,#ffb84d,#ff7b4d); color:#2b1300; box-shadow:0 8px 22px rgba(255,140,60,.35); }
+  .hint { position:fixed; left:22px; bottom:22px; z-index:9; font-size:12.5px; color:rgba(255,255,255,.72); text-shadow:0 3px 12px rgba(0,0,0,.7); pointer-events:none; }
+  #tooltip { position:fixed; z-index:20; pointer-events:none; display:none; padding:9px 11px; border-radius:12px; background:rgba(10,8,28,.86); border:1px solid rgba(255,209,102,.45); font-size:12px; line-height:1.5; box-shadow:0 10px 30px rgba(0,0,0,.45); }
+  #loading { position:fixed; inset:0; z-index:50; display:grid; place-items:center; background:linear-gradient(180deg,#1a1240,#4a245e 60%,#ff8f4d); transition:opacity .7s ease, visibility .7s; }
+  #loading.hidden { opacity:0; visibility:hidden; }
+  .loader { text-align:center; }
+  .snowball { width:58px; height:58px; margin:0 auto 18px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #fff, #cfe2ff 55%, #8aa8d8); animation:bounce 1s infinite alternate ease-in-out; box-shadow:0 18px 35px rgba(0,0,0,.35); }
+  @keyframes bounce { from { transform:translateY(0) scale(1);} to { transform:translateY(-14px) scale(1.04);} }
+  .loader p { letter-spacing:.16em; text-transform:uppercase; font-weight:800; font-size:13px; }
+  @media (max-width: 860px) {
+    .info-card, .hint { display:none; }
+    .header { max-width:82vw; }
+    .subtitle { display:none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="scene-container"></div>
+
+<header class="header">
+  <div class="badge"><i></i> Voxel Diorama • Dusk in the Alps</div>
+  <h1>Alpine<br><span>Village</span></h1>
+  <p class="subtitle">Timber chalets, a frozen river, a stone arch bridge, a tiny train, glowing windows and fresh snow — built entirely from colorful voxels.</p>
+</header>
+
+<aside class="info-card">
+  <h2>Scene Details</h2>
+  <p id="voxelStats">Building the village…</p>
+  <ul>
+    <li>🏡 Chalets, church &amp; market plaza</li>
+    <li>🌲 Snow-laden pines &amp; mountain peaks</li>
+    <li>🚂 Animated train over the arch bridge</li>
+    <li>❄️ Falling snow, chimney smoke &amp; aurora</li>
+  </ul>
+  <p id="voxelInfo">Hover over a voxel to inspect it. Click one for details.</p>
+</aside>
+
+<div class="controls-panel">
+  <div class="group">
+    <span class="group-label">View</span>
+    <button data-view="overview" class="active">Overview</button>
+    <button data-view="village">Village</button>
+    <button data-view="bridge">Bridge</button>
+    <button data-view="plaza">Plaza</button>
+    <button data-view="mountains">Mountains</button>
+    <button data-view="top">Top</button>
+    <button id="randomView">🎲 Random</button>
+  </div>
+  <div class="group">
+    <span class="group-label">Sky</span>
+    <button data-mode="day">☀️ Day</button>
+    <button data-mode="dusk" class="active">🌇 Dusk</button>
+    <button data-mode="night">🌙 Night</button>
+  </div>
+  <div class="group">
+    <button id="trainBtn" class="active">🚂 Train</button>
+    <button id="snowBtn" class="active">❄️ Snow</button>
+    <button id="rotateBtn" class="active">⟳ Orbit</button>
+  </div>
+</div>
+
+<div class="hint">Drag to orbit • Scroll to zoom • Right-drag to pan • Keys 1–6 for views</div>
+<div id="tooltip"></div>
+<div id="loading"><div class="loader"><div class="snowball"></div><p>Building Alpine Village</p></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------------- Seeded random ---------------- */
+let seed = 20241225;
+function rand(){ seed|=0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed>>>15, 1|seed); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296; }
+const randInt = (a,b)=>Math.floor(rand()*(b-a+1))+a;
+const pick = arr=>arr[Math.floor(rand()*arr.length)];
+const chance = p=>rand()<p;
+
+/* ---------------- Renderer / scene ---------------- */
+const container = document.getElementById('scene-container');
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x4a2a5e, 58, 150);
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, .1, 320);
+camera.position.set(30, 20, 33);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2, 0);
+controls.enableDamping = true;
+controls.dampingFactor = .06;
+controls.autoRotate = true;
+controls.autoRotateSpeed = .65;
+controls.minDistance = 7;
+controls.maxDistance = 95;
+controls.maxPolarAngle = Math.PI * .495;
+
+/* ---------------- Sky, lights ---------------- */
+const skyUniforms = {
+  topColor:{ value:new THREE.Color('#1a1240') },
+  bottomColor:{ value:new THREE.Color('#ff8f4d') },
+  exponent:{ value:.72 }
+};
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(130, 32, 16),
+  new THREE.ShaderMaterial({
+    uniforms: skyUniforms, side: THREE.BackSide, depthWrite:false, fog:false,
+    vertexShader:`varying vec3 vP; void main(){ vP=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader:`uniform vec3 topColor; uniform vec3 bottomColor; uniform float exponent; varying vec3 vP;
+      void main(){ float h=clamp(normalize(vP).y*1.35+.13,0.,1.); gl_FragColor=vec4(mix(bottomColor,topColor,pow(h,exponent)),1.); }`
+  })
+);
+scene.add(sky);
+
+const hemi = new THREE.HemisphereLight(0x8a7bd8, 0xff9a56, .85); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xff9a56, 1.35);
+sun.position.set(-32, 20, -18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left=-46; sun.shadow.camera.right=46; sun.shadow.camera.top=46; sun.shadow.camera.bottom=-46;
+sun.shadow.camera.near=1; sun.shadow.camera.far=130; sun.shadow.bias=-0.0005;
+scene.add(sun);
+
+const flickerLights=[];
+function pointLight(x,y,z,color,base=35,dist=20){
+  const l=new THREE.PointLight(color,base,dist,2); l.position.set(x,y,z); scene.add(l);
+  flickerLights.push({light:l, base}); return l;
+}
+pointLight(-13,6,3,0xffaa33,42,22);
+pointLight(11,7,0,0xffaa33,34,18);
+pointLight(-18,8,-15,0xffcc66,30,20);
+pointLight(-5,6,4,0xffaa55,26,16);
+
+/* ---------------- Voxel store ---------------- */
+const voxelMap = new Map();
+const chimneyPositions = [];
+const key = (x,y,z)=>x+','+y+','+z;
+function addVoxel(x,y,z,color,glow=false){
+  x=Math.round(x); y=Math.round(y); z=Math.round(z);
+  voxelMap.set(key(x,y,z), { x, y, z, color:new THREE.Color(color), glow });
+}
+function fillBox(x1,y1,z1,x2,y2,z2,color,glow=false,palette=null){
+  const xa=Math.min(x1,x2), xb=Math.max(x1,x2), ya=Math.min(y1,y2), yb=Math.max(y1,y2), za=Math.min(z1,z2), zb=Math.max(z1,z2);
+  for(let x=xa;x<=xb;x++) for(let y=ya;y<=yb;y++) for(let z=za;z<=zb;z++)
+    addVoxel(x,y,z, palette?pick(palette):color, glow);
+}
+function rangeForSize(n){ const s=-Math.floor((n-1)/2); return [s, s+n-1]; }
+const isRiver = x=>x>=9 && x<=14;
+const snowPalette=['#f4f8ff','#edf3ff','#e6efff','#f8fbff'];
+const rockPalette=['#6e6a78','#7d7888','#5f5b6b','#8a8496'];
+const stonePalette=['#8d8d96','#7d7d88','#9a9aa6','#86868f'];
+const woodPalette=['#7a4a26','#8a5a2b','#6b3f22'];
+const logPalette=['#c89a5e','#b98a4e','#d2a868','#b07f45'];
+const greenPalette=['#1f6b3a','#2a7d44','#256e3c','#1c5e34','#31884c'];
+const glowColors=['#ffcf6b','#ffb84d','#ffd166','#ff9e4f'];
+
+/* ---------------- Layout: houses & paths ---------------- */
+const houseSites=[[-26,-8],[-20,-12],[-8,-10],[-22,8],[-10,10],[-2,-8],[-2,9],[3,6],[-28,3],[20,6],[24,-8],[19,-12],[-18,-15],[-5,4]];
+const pathSet=new Set();
+function markPath(x,z){ pathSet.add(x+','+z); }
+function drawPath(x1,z1,x2,z2){
+  if(x1===x2){ for(let z=Math.min(z1,z2); z<=Math.max(z1,z2); z++) markPath(x1,z); }
+  else if(z1===z2){ for(let x=Math.min(x1,x2); x<=Math.max(x1,x2); x++) markPath(x,z1); }
+}
+drawPath(-31,3,6,3); drawPath(-13,3,-13,-12); drawPath(-13,3,-13,14);
+drawPath(-8,-10,-8,-3); drawPath(-2,9,-2,3); drawPath(17,0,17,6); drawPath(17,6,23,6); drawPath(17,0,17,-9);
+for(let dx=-4;dx<=4;dx++) for(let dz=-4;dz<=4;dz++) if(dx*dx+dz*dz<=16) markPath(-13+dx,3+dz);
+
+/* ---------------- Ground / frozen river ---------------- */
+fillBox(-34,-3,-24,34,-3,24,'#393046');
+for(let x=-33;x<=33;x++) for(let z=-23;z<=23;z++){
+  if(isRiver(x)){
+    addVoxel(x,0,z,pick(['#1d3557','#24476b','#17304f']));
+    const crack = (z%7===0);
+    addVoxel(x,1,z, crack ? '#7fb6d9' : pick(['#a8d8ef','#bde6f7','#9fd0ea','#c8ecff']));
+  } else {
+    addVoxel(x,0,z,pick(['#6b4a2a','#5f4630','#7a5a3a']));
+    if(pathSet.has(x+','+z)) addVoxel(x,1,z,pick(['#a89a82','#9c8f74','#b5a68c','#8f8268']));
+    else addVoxel(x,1,z,pick(snowPalette));
+  }
+}
+for(let x=-33;x<=33;x++) for(const z of [-23,23]){ addVoxel(x,-1,z,pick(rockPalette)); addVoxel(x,-2,z,'#4a4456'); }
+for(let z=-23;z<=23;z++) for(const x of [-33,33]){ addVoxel(x,-1,z,pick(rockPalette)); addVoxel(x,-2,z,'#4a4456'); }
+// Raised snowy river banks
+for(let z=-22;z<=22;z++){
+  if(z>-2 && z<2) continue;
+  if(chance(.65)) addVoxel(8,2,z,pick(snowPalette));
+  if(chance(.65)) addVoxel(15,2,z,pick(snowPalette));
+  if(chance(.14)) addVoxel(randInt(9,14),2,z,pick(snowPalette));
+}
+function trackY(x){
+  if(x<=5) return 2; if(x===6) return 3; if(x===7) return 4;
+  if(x>=8 && x<=14) return 5; if(x===15) return 4; if(x===16) return 3; return 2;
+}
+
+/* ---------------- Mountains ---------------- */
+function createMountain(cx,cz,h,r){
+  for(let y=0;y<=h;y++){
+    const radius=Math.max(1, Math.round(r*(1 - y/(h+2.2))));
+    for(let dx=-radius;dx<=radius;dx++) for(let dz=-radius;dz<=radius;dz++){
+      if(Math.abs(dx)+Math.abs(dz) > radius) continue;
+      const snow = y > h*.58 && chance(.88);
+      addVoxel(cx+dx, y, cz+dz, snow ? pick(snowPalette) : pick(rockPalette));
+    }
+  }
+  addVoxel(cx,h+1,cz,'#ffffff');
+  addVoxel(cx+1,h,cz,'#ffffff'); addVoxel(cx-1,h,cz,'#ffffff'); addVoxel(cx,h,cz+1,'#ffffff'); addVoxel(cx,h,cz-1,'#ffffff');
+}
+createMountain(-27,-30,16,9); createMountain(-8,-31,18,10); createMountain(10,-31,15,8);
+createMountain(27,-30,17,9); createMountain(-35,-10,13,7); createMountain(35,-11,14,7);
+createMountain(-11,28,12,8); createMountain(18,28,13,8);
+
+/* ---------------- Bridge & track ---------------- */
+function createBridge(){
+  fillBox(6,4,-2,16,4,2,'#7a4a26',false,woodPalette);
+  fillBox(6,3,-2,16,3,-2,'#8d8d96',false,stonePalette);
+  fillBox(6,3,2,16,3,2,'#8d8d96',false,stonePalette);
+  fillBox(6,1,-2,6,3,2,'#8d8d96',false,stonePalette);
+  fillBox(16,1,-2,16,3,2,'#8d8d96',false,stonePalette);
+  for(let x=7;x<=15;x++){
+    const underside = 1 + Math.round(2*Math.sin(Math.PI*(x-6)/10));
+    for(let y=underside;y<=3;y++) fillBox(x,y,-2,x,y,2,'#8d8d96',false,stonePalette);
+    addVoxel(x,underside,-2,'#c2c2cc'); addVoxel(x,underside,2,'#c2c2cc');
+  }
+  for(let x=6;x<=16;x++){
+    addVoxel(x,5,-2,'#4a2c14'); addVoxel(x,5,2,'#4a2c14');
+    addVoxel(x,6,-2,'#6b3f22'); addVoxel(x,6,2,'#6b3f22');
+  }
+  [7,11,15].forEach(x=>{
+    addVoxel(x,7,-2,'#ffcf6b',true); addVoxel(x,7,2,'#ffcf6b',true);
+    addVoxel(x,8,-2,'#eef4ff'); addVoxel(x,8,2,'#eef4ff');
+  });
+}
+createBridge();
+for(let x=-32;x<=32;x++){
+  const y=trackY(x);
+  addVoxel(x,y,0,pick(woodPalette));
+  addVoxel(x,y,-1,'#c0cbd8'); addVoxel(x,y,1,'#c0cbd8');
+}
+
+/* ---------------- Chalets ---------------- */
+function createChalet(cx,cz,w,d,wallH,opts={}){
+  const rot = opts.rot||0;
+  const [x1,x2]=rangeForSize(w), [z1,z2]=rangeForSize(d);
+  const base=2, wallStart=3;
+  const T=(lx,lz)=> rot===0?[cx+lx,cz+lz] : rot===1?[cx+lz,cz-lx] : rot===2?[cx-lx,cz-lz] : [cx-lz,cz+lx];
+  const L=(lx,lz,y,c,glow=false)=>{ const [wx,wz]=T(lx,lz); addVoxel(wx,y,wz,c,glow); };
+  const rect=(lx1,lz1,lx2,lz2,y,c,glow=false,palette=null)=>{ for(let lx=lx1;lx<=lx2;lx++) for(let lz=lz1;lz<=lz2;lz++) L(lx,lz,y,palette?pick(palette):c,glow); };
+  rect(x1,z1,x2,z2,base,'#8d8d96',false,stonePalette);
+  const doorX=Math.round((x1+x2)/2);
+  for(let y=wallStart;y<wallStart+wallH;y++){
+    for(let lx=x1;lx<=x2;lx++) for(let lz=z1;lz<=z2;lz++){
+      if(!(lx===x1||lx===x2||lz===z1||lz===z2)) continue;
+      const corner=(lx===x1||lx===x2)&&(lz===z1||lz===z2);
+      let c;
+      if(corner || y===wallStart || y===wallStart+wallH-1) c='#6b3f22';
+      else if(opts.wallPalette) c=pick(opts.wallPalette);
+      else c=pick(logPalette);
+      L(lx,lz,y,c);
+    }
+  }
+  // Front windows
+  const winXs=[x1+1,x2-1]; if(w>=7 && Math.abs(0-doorX)>1) winXs.push(doorX+1);
+  winXs.filter(vx=>vx!==doorX && vx>=x1+1 && vx<=x2-1).forEach(vx=>{
+    L(vx,z2,wallStart+1,pick(glowColors),true);
+    L(vx,z2,wallStart+2,'#4a2c14');
+    L(vx,z2+1,wallStart,pick(['#e23b3b','#ff7b00','#ffd166','#ff5a8a']));
+  });
+  const midZ=Math.round((z1+z2)/2);
+  if(d>=5){ L(x1,midZ,wallStart+1,pick(glowColors),true); L(x2,midZ,wallStart+1,pick(glowColors),true); }
+  L(doorX,z2,wallStart,'#4a2c14'); L(doorX,z2,wallStart+1,'#4a2c14'); L(doorX,z2+1,2,'#8a8a92');
+  // Snow-laden stepped roof
+  const roofPalette=opts.roofPalette||['#8e3b34','#a04a3a','#7a332e','#9c4238'];
+  const levels=Math.ceil(Math.max(w,d)/2)+1;
+  for(let i=0;i<levels;i++){
+    const rw=w+2-2*i, rd=d+2-2*i; if(rw<=0||rd<=0) break;
+    const [rx1,rx2]=rangeForSize(rw), [rz1,rz2]=rangeForSize(rd);
+    const y=wallStart+wallH+i;
+    for(let lx=rx1;lx<=rx2;lx++) for(let lz=rz1;lz<=rz2;lz++){
+      const edge = lx===rx1||lx===rx2||lz===rz1||lz===rz2;
+      L(lx,lz,y, i===levels-1 ? '#eef4ff' : edge && chance(.85) ? '#eef4ff' : pick(roofPalette));
+    }
+  }
+  // Chimney
+  const chimLx=x2-1, chimLz=z1+1, topY=wallStart+wallH+levels+1;
+  for(let y=wallStart+wallH-1;y<=topY;y++) L(chimLx,chimLz,y,pick(stonePalette));
+  L(chimLx,chimLz,topY+1,'#3a3a44');
+  const [cwx,cwz]=T(chimLx,chimLz); chimneyPositions.push({x:cwx,y:topY+1.6,z:cwz});
+  if(opts.balcony){
+    rect(doorX-2,z2+1,doorX+2,z2+2,wallStart+1,'#8a5a2b',false,woodPalette);
+    for(let lx=doorX-2;lx<=doorX+2;lx++) L(lx,z2+2,wallStart+2,'#6b3f22');
+  }
+}
+createChalet(-26,-8,6,5,3,{rot:0});
+createChalet(-20,-12,5,5,3,{rot:0});
+createChalet(-8,-10,7,5,4,{rot:0,balcony:true,roofPalette:['#4a6b8a','#557a9c','#3f5f7d']});
+createChalet(-22,8,6,5,3,{rot:2});
+createChalet(-10,10,5,4,3,{rot:2,roofPalette:['#6b4a8a','#7a559c','#5d3f78']});
+createChalet(-2,-8,6,5,3,{rot:0,balcony:true});
+createChalet(-2,9,5,5,4,{rot:2});
+createChalet(3,6,4,4,2,{rot:2,roofPalette:['#3f7a4f','#4c8a5c','#386b45']});
+createChalet(-28,3,5,5,3,{rot:1});
+createChalet(20,6,6,5,3,{rot:3});
+createChalet(24,-8,6,5,3,{rot:0});
+createChalet(19,-12,5,4,3,{rot:0});
+createChalet(-5,4,6,5,3,{rot:0,balcony:true});
+
+function createChurch(cx,cz){
+  createChalet(cx,cz,8,6,4,{rot:0,wallPalette:['#f2e6c9','#eadbb8','#e5d3ae'],roofPalette:['#4a4e6b','#565b7a','#3e4258']});
+  const tx=cx-4, tz=cz+3;
+  fillBox(tx-1,2,tz-1,tx+1,2,tz+1,'#8d8d96',false,stonePalette);
+  for(let y=3;y<=11;y++) fillBox(tx-1,y,tz-1,tx+1,y,tz+1,pick(stonePalette));
+  [5,7,9].forEach(y=>addVoxel(tx, y, tz+1, pick(glowColors), true));
+  addVoxel(tx,10,tz+1,'#ffe08a',true);
+  fillBox(tx-1,12,tz-1,tx+1,12,tz+1,'#4a4e6b');
+  addVoxel(tx,13,tz,'#eef4ff'); addVoxel(tx,14,tz,'#ffd166',true); addVoxel(tx,15,tz,'#ffd166',true); addVoxel(tx,16,tz,'#ffd166',true);
+  addVoxel(tx-1,15,tz,'#ffd166',true); addVoxel(tx+1,15,tz,'#ffd166',true);
+  addVoxel(tx,3,tz+1,'#4a2c14'); addVoxel(tx,4,tz+1,'#4a2c14');
+}
+createChurch(-18,-15);
+
+/* ---------------- Pine trees ---------------- */
+function createPine(x,z,scale=1,style='green'){
+  const palette = style==='golden' ? ['#d9a441','#e8b84b','#c98f2e','#f0c45e'] : style==='berry' ? ['#8a4a3a','#9a5a42','#7a3f32','#a8664f'] : greenPalette;
+  const trunkH=2*scale;
+  fillBox(x,2,z,x,1+trunkH,z,'#6b4a2a');
+  let topY=2;
+  for(let layer=0;layer<5;layer++){
+    const y=2+trunkH+layer; topY=y;
+    const r=Math.max(0,(4-layer)*scale);
+    for(let dx=-r;dx<=r;dx++) for(let dz=-r;dz<=r;dz++){
+      if(Math.abs(dx)+Math.abs(dz)>r) continue;
+      const edge=Math.abs(dx)+Math.abs(dz)===r;
+      const c=(layer>=3 && edge && chance(.55)) || (layer===4 && chance(.75)) ? '#eaf2ff' : pick(palette);
+      addVoxel(x+dx,y,z+dz,c);
+    }
+  }
+  addVoxel(x,topY+1,z,'#ffffff');
+}
+// Forest borders
+for(let x=-30;x<=30;x+=4){ if(!chance(.55)) continue; if(houseSites.some(([hx,hz])=>Math.abs(hx-x)<4 && Math.abs(hz+21)<4)) continue; createPine(x+randInt(-1,1),-21,randInt(1,2)); }
+for(let x=-30;x<=30;x+=4){ if(!chance(.45)) continue; createPine(x+randInt(-1,1),21,randInt(1,2)); }
+// Scattered pines
+let attempts=0;
+while(attempts++<160){
+  const x=randInt(-31,31), z=randInt(-21,21);
+  if(isRiver(x) || pathSet.has(x+','+z) || z>-2 && z<2) continue;
+  if(x>=5 && x<=17 && z>-3 && z<3) continue;
+  if(Math.hypot(x+13,z-3)<5.5) continue;
+  if(houseSites.some(([hx,hz])=>Math.hypot(hx-x,hz-z)<4.6)) continue;
+  createPine(x,z, chance(.18)?2:1, chance(.08)?'golden':chance(.05)?'berry':'green');
+}
+createPine(-24,-4,1,'golden'); createPine(-6,14,1,'golden'); createPine(22,12,1,'golden'); createPine(-14,-18,1,'golden'); createPine(27,3,2);
+
+/* ---------------- Plaza, stalls, well, lamps ---------------- */
+function createStall(x,z,canopy){
+  fillBox(x-2,2,z-1,x+2,2,z+1,'#7a4a26',false,woodPalette);
+  [[-2,-1],[2,-1],[-2,1],[2,1]].forEach(([ox,oz])=>fillBox(x+ox,3,z+oz,x+ox,4,z+oz,'#4a2c14'));
+  for(let lx=-2;lx<=2;lx++) for(let lz=-1;lz<=1;lz++) addVoxel(x+lx,5,z+lz, lx%2===0?canopy:'#f5f0e6');
+  for(let gx=-2;gx<=2;gx++) addVoxel(x+gx,3,z,pick(['#e23b3b','#f59e0b','#ffcc33','#7ac74f','#ffffff']));
+  fillBox(x-2,2,z+2,x-2,2,z+2,'#8a5a2b'); fillBox(x+2,2,z+2,x+2,2,z+2,'#8a5a2b');
+}
+createStall(-17,6,'#d94f3d'); createStall(-9,6,'#2f7d9c'); createStall(-17,3,'#7a559c');
+
+function createWell(x,z){
+  for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) if(Math.abs(dx)===1||Math.abs(dz)===1) addVoxel(x+dx,2,z+dz,pick(stonePalette));
+  addVoxel(x,2,z,'#162034'); addVoxel(x,3,z,'#6b4a2a');
+  fillBox(x-1,3,z,x-1,4,z,'#4a2c14'); fillBox(x+1,3,z,x+1,4,z,'#4a2c14');
+  fillBox(x-2,5,z-1,x+2,5,z+1,'#8e3b34');
+  fillBox(x-1,6,z,x+1,6,z,'#ffffff');
+}
+createWell(-10,4);
+
+function createLamppost(x,z){
+  fillBox(x,2,z,x,4,z,'#22232a');
+  addVoxel(x,5,z,'#ffcf6b',true); addVoxel(x,6,z,'#eef4ff');
+}
+[[-17,2],[-9,4],[-13,7],[-20,4],[0,4],[18,2],[-24,-4],[22,-5]].forEach(([x,z])=>createLamppost(x,z));
+
+function createSnowman(x,z){
+  fillBox(x-1,2,z-1,x+1,2,z+1,'#f7fbff');
+  [[-1,0],[1,0],[0,-1],[0,1],[0,0]].forEach(([dx,dz])=>addVoxel(x+dx,3,z+dz,'#f7fbff'));
+  addVoxel(x,4,z,'#ffffff'); addVoxel(x,4,z+1,'#ff7b00'); addVoxel(x,3,z+1,'#d94f4f');
+  addVoxel(x,5,z,'#222222'); addVoxel(x-1,5,z,'#222222'); addVoxel(x+1,5,z,'#222222'); addVoxel(x,5,z+1,'#222222'); addVoxel(x,5,z-1,'#222222');
+  addVoxel(x-2,3,z,'#6b4a2a'); addVoxel(x+2,3,z,'#6b4a2a');
+}
+createSnowman(-16,4); createSnowman(4,-4); createSnowman(21,4); createSnowman(-6,-4);
+
+function createFence(x1,z1,x2,z2){
+  const dx=Math.sign(x2-x1), dz=Math.sign(z2-z1), len=Math.max(Math.abs(x2-x1),Math.abs(z2-z1));
+  for(let t=0;t<=len;t++){
+    const x=x1+dx*t, z=z1+dz*t;
+    if(t%2===0){ addVoxel(x,2,z,'#7a4a26'); addVoxel(x,3,z,'#7a4a26'); }
+    else addVoxel(x,2,z,'#9a6a3a');
+  }
+}
+createFence(8,-18,8,-3); createFence(8,3,8,18); createFence(15,-18,15,-3); createFence(15,3,15,18);
+
+// Giant Christmas tree + presents
+createPine(-13,3,2);
+for(let i=0;i<42;i++){
+  const y=randInt(6,11), r=Math.max(1, 10-(y-5));
+  const dx=randInt(-r,r); const dz=(r-Math.abs(dx))*(chance(.5)?1:-1);
+  addVoxel(-13+dx, y, 3+dz, pick(['#e23b3d','#ffd166','#4da3ff','#ff7bb0','#7ac74f']), true);
+}
+addVoxel(-13,12,3,'#ffd166',true);
+[[-2,2,'#d94f3d'],[2,1,'#2f7d9c'],[-1,-2,'#7ac74f'],[2,-2,'#f59e0b']].forEach(([ox,oz,c])=>{
+  fillBox(-13+ox,2,3+oz,-13+ox,2,3+oz,c); addVoxel(-13+ox,3,3+oz,'#ffd166',true);
+});
+
+// Rocks, logs, crates, barrels
+for(let i=0;i<30;i++){
+  const x=randInt(-31,31), z=randInt(-21,21);
+  if(isRiver(x)||pathSet.has(x+','+z)||z>-1&&z<1) continue;
+  addVoxel(x,2,z,pick(stonePalette)); if(chance(.3)) addVoxel(x,3,z,pick(stonePalette));
+}
+fillBox(-25,2,-6,-22,2,-6,'#8a5a2b'); fillBox(-25,3,-6,-22,3,-6,'#6b4a2a'); fillBox(-24,2,-5,-23,2,-5,'#9a6a3a');
+houseSites.forEach(([hx,hz])=>{
+  if(chance(.7)) fillBox(hx+3,2,hz+2,hx+3,2,hz+2,'#8a5a2b');
+  if(chance(.6)) fillBox(hx-3,2,hz-2,hx-3,3,hz-2,'#7a4a26');
+});
+
+/* ---------------- Build instanced voxel meshes ---------------- */
+const solidList=[], glowList=[];
+voxelMap.forEach(v=> (v.glow?glowList:solidList).push(v));
+function createInstancedMesh(list, material){
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), material, list.length);
+  const dummy=new THREE.Object3D(), originals=[];
+  list.forEach((v,i)=>{
+    dummy.position.set(v.x,v.y,v.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.updateMatrix();
+    mesh.setMatrixAt(i,dummy.matrix); originals.push(dummy.matrix.clone()); mesh.setColorAt(i,v.color);
+  });
+  mesh.instanceMatrix.needsUpdate=true; if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+  mesh.userData.list=list; mesh.userData.originals=originals; scene.add(mesh); return mesh;
+}
+const solidMesh=createInstancedMesh(solidList, new THREE.MeshLambertMaterial());
+solidMesh.castShadow=true; solidMesh.receiveShadow=true;
+const glowMesh=createInstancedMesh(glowList, new THREE.MeshBasicMaterial());
+document.getElementById('voxelStats').textContent =
+  `${voxelMap.size.toLocaleString()} unique voxels • ${solidList.length.toLocaleString()} solid • ${glowList.length} glowing • ${chimneyPositions.length} chimneys`;
+
+/* ---------------- Dynamic objects: train ---------------- */
+const matCache=new Map();
+function trainMat(color, emissive=false){
+  const k=color+(emissive?'e':'');
+  if(!matCache.has(k)) matCache.set(k, new THREE.MeshStandardMaterial({ color, roughness:.6, metalness:.15, emissive: emissive?color:0x000000, emissiveIntensity: emissive?1.3:0 }));
+  return matCache.get(k);
+}
+function tBox(parent,w,h,d,x,y,z,color,emissive=false){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), trainMat(color,emissive));
+  m.position.set(x,y,z); m.castShadow=true; parent.add(m); return m;
+}
+const trainWheels=[];
+function tWheel(parent,x,z){
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(.45,.45,.28,14), trainMat('#22242c'));
+  m.rotation.x=Math.PI/2; m.position.set(x,.45,z); m.castShadow=true; parent.add(m); trainWheels.push(m); return m;
+}
+const trainGroup=new THREE.Group(); scene.add(trainGroup);
+(function buildLocomotive(){
+  const g=new THREE.Group(); trainGroup.add(g);
+  tBox(g,4.2,.35,1.7,-.1,.55,0,'#22242c');
+  tBox(g,2.6,1.15,1.45,.5,1.45,0,'#c23b2e');
+  tBox(g,2.6,.25,1.5,.5,2.1,0,'#8f2a22');
+  tBox(g,.55,1, .55,1.45,2.65,0,'#22242c');
+  tBox(g,.6,.5,.6,.7,2.35,0,'#d9a441');
+  tBox(g,.35,.35,.35,1.85,1.75,0,'#ffe08a',true);
+  const cow=tBox(g,.5,.9,1.8,2.1,.55,0,'#d94f3d'); cow.rotation.z=-.45;
+  tBox(g,1.5,2,1.65,-1.55,1.45,0,'#2f7d4f');
+  tBox(g,1.8,.3,1.95,-1.55,2.6,0,'#f2f6ff');
+  tBox(g,.8,.6,.1,-1.55,1.9,.86,'#ffd166',true);
+  tBox(g,.8,.6,.1,-1.55,1.9,-.86,'#ffd166',true);
+  [1.3,-.2,-1.4,-2.2].forEach(x=>{ tWheel(g,x,.82); tWheel(g,x,-.82); });
+})();
+(function buildTender(){
+  const g=new THREE.Group(); g.position.x=-3.9; trainGroup.add(g);
+  tBox(g,2,.4,1.7,0,.55,0,'#22242c'); tBox(g,1.8,1,1.6,0,1.25,0,'#3a3a44'); tBox(g,1.6,.7,1.4,0,1.85,0,'#15151c');
+  tWheel(g,.6,.82); tWheel(g,.6,-.82); tWheel(g,-.6,.82); tWheel(g,-.6,-.82);
+})();
+function makeWagon(x,color,type){
+  const g=new THREE.Group(); g.position.x=x; trainGroup.add(g);
+  tBox(g,3,.35,1.8,0,.55,0,'#22242c');
+  if(type==='boxcar'){
+    tBox(g,3,1.6,1.8,0,1.35,0,color); tBox(g,3.2,.3,2,0,2.3,0,'#f2f6ff'); tBox(g,3.05,.25,1.85,0,1.7,0,'#f2f6ff');
+  } else if(type==='gifts'){
+    tBox(g,3,.7,.25,0,1.1,.8,color); tBox(g,3,.7,.25,0,1.1,-.8,color);
+    tBox(g,.8,.8,.8,-.9,1.25,0,'#d94f3d'); tBox(g,.7,.7,.7,0,1.2,.3,'#2f7d9c'); tBox(g,.8,.9,.8,.9,1.3,-.2,'#7ac74f');
+    tBox(g,.8,1.2,.8,0,2,'#2a7d44');
+  } else {
+    tBox(g,3,.7,.25,0,1.1,.8,color); tBox(g,3,.7,.25,0,1.1,-.8,color);
+    tBox(g,2.6,.5,.5,0,1.6,-.45,'#8a5a2b'); tBox(g,2.6,.5,.5,0,2.05,-.45,'#6b4a2a'); tBox(g,2.6,.5,.5,0,1.6,.45,'#9a6a3a');
+  }
+  tWheel(g,1,.82); tWheel(g,1,-.82); tWheel(g,-1,.82); tWheel(g,-1,-.82);
+}
+makeWagon(-7,'#c23b2e','boxcar'); makeWagon(-10.2,'#2f7d9c','gifts'); makeWagon(-13.4,'#2f7d4f','logs');
+let trainX=2, trainDir=1, trainEnabled=true;
+
+/* ---------------- Villagers ---------------- */
+function makeVillager(coat,hat){
+  const g=new THREE.Group();
+  tBox(g,.28,.55,.28,-.18,.28,0,'#333845'); tBox(g,.28,.55,.28,.18,.28,0,'#333845');
+  tBox(g,.72,.85,.42,0,.98,0,coat); tBox(g,.2,.65,.2,-.48,.95,0,coat); tBox(g,.2,.65,.2,.48,.95,0,coat);
+  tBox(g,.52,.52,.52,0,1.68,0,'#f2c09a'); tBox(g,.6,.16,.5,0,1.42,0,'#d94f4f');
+  tBox(g,.6,.28,.6,0,2.06,0,hat); tBox(g,.75,.08,.75,0,1.94,0,hat);
+  return g;
+}
+[[-20,4,'#c23b2e','#222'],[-6,5,'#2f7d9c','#f2e6c9'],[21,4,'#7a559c','#222'],[-24,-6,'#2f7d4f','#d94f3d'],[11,-8,'#ff8f4d','#222'],[12,9,'#4da3ff','#222'],[-15,-14,'#8a5a2b','#222']].forEach(([x,z,c,h])=>{
+  const v=makeVillager(c,h); v.position.set(x,1.5,z); v.rotation.y=rand()*Math.PI*2; scene.add(v);
+});
+const walkers=[
+  { group:makeVillager('#c23b2e','#222'), route:[[-26,3],[-13,3],[-5,3],[-5,9],[-13,9],[-21,9],[-26,9]], idx:0, dist:0, speed:1.5 },
+  { group:makeVillager('#2f7d9c','#f2e6c9'), route:[[-8,-3],[-8,-11],[-18,-11],[-18,-3]], idx:0, dist:0, speed:1.3 }
+];
+walkers.forEach(w=>{ scene.add(w.group); w.group.position.set(w.route[0][0],1.5,w.route[0][1]); });
+
+/* ---------------- Sky extras ---------------- */
+// Stars
+const starGeo=new THREE.BufferGeometry(), starPos=[];
+for(let i=0;i<520;i++){
+  const v=new THREE.Vector3(randInt(-1,1),rand(),randInt(-1,1)).normalize().multiplyScalar(105);
+  if(v.y<12) v.y=Math.abs(v.y)+14; starPos.push(v.x,v.y,v.z);
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos,3));
+const starMat=new THREE.PointsMaterial({ color:0xffffff, size:1.3, sizeAttenuation:false, transparent:true, opacity:.55, fog:false });
+scene.add(new THREE.Points(starGeo, starMat));
+// Moon
+const moon=new THREE.Mesh(new THREE.SphereGeometry(3,20,20), new THREE.MeshBasicMaterial({ color:0xfff6d8, fog:false }));
+moon.position.set(-52,38,-62); scene.add(moon);
+const halo=new THREE.Mesh(new THREE.SphereGeometry(4.4,20,20), new THREE.MeshBasicMaterial({ color:0xfff6d8, transparent:true, opacity:.14, fog:false }));
+halo.position.copy(moon.position); scene.add(halo);
+// Aurora
+const auroras=[];
+function makeAurora(color,phase){
+  const geo=new THREE.PlaneGeometry(85,12,32,4), pos=geo.attributes.position;
+  for(let i=0;i<pos.count;i++) pos.setZ(i, Math.sin(pos.getX(i)*.12+phase)*2.2 + Math.sin(pos.getX(i)*.05)*1.5);
+  geo.computeVertexNormals();
+  const mat=new THREE.MeshBasicMaterial({ color, transparent:true, opacity:.12, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false, fog:false });
+  const m=new THREE.Mesh(geo,mat); m.position.set(0,34,-52); m.rotation.x=-.35; scene.add(m); auroras.push(mat); return mat;
+}
+makeAurora(0x4dff88,0); makeAurora(0x8a7bff,1.7); makeAurora(0x4dd8ff,3.1);
+// Clouds
+const clouds=[];
+const cloudMat=new THREE.MeshLambertMaterial({ color:0xffe9f2, transparent:true, opacity:.92 });
+for(let i=0;i<8;i++){
+  const g=new THREE.Group();
+  for(let j=0;j<6;j++) tBox(g, 2+rand()*3.5, 1, 2+rand()*2.5, randInt(-4,4), randInt(-1,1), randInt(-2,2), '#ffe9f2');
+  g.position.set(randInt(-42,42), randInt(19,26), randInt(-30,28));
+  g.traverse(o=>{ if(o.isMesh){ o.material=cloudMat; o.castShadow=false; }});
+  scene.add(g); clouds.push({ group:g, speed:.35+rand()*.45 });
+}
+// Hot-air balloon
+const balloon=new THREE.Group();
+tBox(balloon,2,1,2,0,3,0,'#d94f3d'); tBox(balloon,3,1.6,3,0,4.2,0,'#f2f6ff'); tBox(balloon,2,1,2,0,5.4,0,'#d94f3d'); tBox(balloon,.6,.5,.6,0,6.1,0,'#d9a441');
+tBox(balloon,1,1,1,0,.5,0,'#8a5a2b');
+[[-.8,-.8],[.8,-.8],[-.8,.8],[.8,.8]].forEach(([x,z])=>tBox(balloon,.08,1.5,.08,x,1.6,z,'#222'));
+balloon.position.set(-5,16,-12); scene.add(balloon);
+// Snowfall
+const SNOW=1600, snowPos=new Float32Array(SNOW*3), snowVel=new Float32Array(SNOW);
+for(let i=0;i<SNOW;i++){ snowPos[i*3]=randInt(-38,38); snowPos[i*3+1]=rand()*30; snowPos[i*3+2]=randInt(-28,28); snowVel[i]=1+rand()*1.6; }
+const snowGeo=new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos,3));
+const snowfall=new THREE.Points(snowGeo, new THREE.PointsMaterial({ color:0xffffff, size:.18, transparent:true, opacity:.92, depthWrite:false }));
+scene.add(snowfall);
+
+/* ---------------- Smoke ---------------- */
+const smokePuffs=[];
+const smokeGeo=new THREE.BoxGeometry(1,1,1);
+for(let i=0;i<56;i++){
+  const mesh=new THREE.Mesh(smokeGeo, new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0, depthWrite:false }));
+  mesh.visible=false; scene.add(mesh);
+  smokePuffs.push({ mesh, active:false, life:0, max:1, growth:1, vel:new THREE.Vector3() });
+}
+function spawnSmoke(pos, grey=.86, scale=1){
+  const puff=smokePuffs.find(p=>!p.active); if(!puff) return;
+  puff.active=true; puff.life=0; puff.max=2.6+rand()*1.6; puff.growth=scale;
+  puff.mesh.visible=true; puff.mesh.position.copy(pos);
+  puff.mesh.scale.setScalar(.55*scale);
+  puff.mesh.material.color.setHSL(0,0,Math.min(1,grey+rand()*.12));
+  puff.mesh.material.opacity=.55;
+  puff.vel.set(-.28+rand()*.2, .9+rand()*.45, rand()*.2-.1);
+}
+let chimneyTimer=0, trainSmokeTimer=0;
+
+/* ---------------- Modes & views ---------------- */
+const MODES={
+  dusk:{ top:'#1a1240', bottom:'#ff8f4d', fog:0x4a2a5e, hemiSky:0x8a7bd8, hemiGround:0xff9a56, hemiInt:.85, dir:0xff9a56, dirInt:1.35, dirPos:[-32,20,-18], exposure:1.15, stars:.55, aurora:.12 },
+  day:{ top:'#6db9ff', bottom:'#cfeeff', fog:0xcfe8ff, hemiSky:0xcfe8ff, hemiGround:0x8aa86a, hemiInt:1, dir:0xfff1c4, dirInt:1.7, dirPos:[25,38,15], exposure:1.05, stars:0, aurora:0 },
+  night:{ top:'#030714', bottom:'#1a2348', fog:0x0a1028, hemiSky:0x33417a, hemiGround:0x0e1428, hemiInt:.45, dir:0x9db8ff, dirInt:.5, dirPos:[-30,32,-40], exposure:1, stars:1, aurora:.28 }
+};
+let auroraBase=.12;
+function setMode(name){
+  const m=MODES[name]; if(!m) return;
+  skyUniforms.topColor.value.set(m.top); skyUniforms.bottomColor.value.set(m.bottom);
+  scene.fog.color.set(m.fog);
+  hemi.color.set(m.hemiSky); hemi.groundColor.set(m.hemiGround); hemi.intensity=m.hemiInt;
+  sun.color.set(m.dir); sun.intensity=m.dirInt; sun.position.set(...m.dirPos);
+  renderer.toneMappingExposure=m.exposure; starMat.opacity=m.stars; auroraBase=m.aurora;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active', b.dataset.mode===name));
+}
+const VIEWS={
+  overview:{ pos:[30,20,33], tgt:[0,2,0] },
+  village:{ pos:[-18,9,18], tgt:[-12,3,0] },
+  bridge:{ pos:[11,7,15], tgt:[11,3,0] },
+  plaza:{ pos:[-5,7,12], tgt:[-13,3,3] },
+  mountains:{ pos:[-2,12,22], tgt:[-10,10,-28] },
+  top:{ pos:[.1,55,.1], tgt:[0,0,0] }
+};
+let camTween=null;
+function flyTo(name){
+  const v=VIEWS[name]; if(!v) return;
+  camTween={ t:0, dur:1.6, startPos:camera.position.clone(), endPos:new THREE.Vector3(...v.pos), startTgt:controls.target.clone(), endTgt:new THREE.Vector3(...v.tgt) };
+  document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active', b.dataset.view===name));
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>flyTo(b.dataset.view)));
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+document.getElementById('randomView').addEventListener('click',()=>flyTo(pick(Object.keys(VIEWS))));
+function toggleButton(id, fn){ const el=document.getElementById(id); el.addEventListener('click',()=>{ el.classList.toggle('active'); fn(el.classList.contains('active')); }); }
+toggleButton('trainBtn', on=>trainEnabled=on);
+toggleButton('snowBtn', on=>snowfall.visible=on);
+toggleButton('rotateBtn', on=>controls.autoRotate=on);
+addEventListener('keydown', e=>{
+  const map={ '1':'overview','2':'village','3':'bridge','4':'plaza','5':'mountains','6':'top' };
+  if(map[e.key]) flyTo(map[e.key]);
+  if(e.key===' '){ e.preventDefault(); document.getElementById('trainBtn').click(); }
+  if(e.key.toLowerCase()==='s') document.getElementById('snowBtn').click();
+  if(e.key.toLowerCase()==='r') document.getElementById('rotateBtn').click();
+});
+
+/* ---------------- Hover / click inspection ---------------- */
+const raycaster=new THREE.Raycaster(), mouse=new THREE.Vector2(), hoverDummy=new THREE.Object3D();
+const tooltip=document.getElementById('tooltip'), infoEl=document.getElementById('voxelInfo');
+let hovered=null;
+function clearHover(){
+  if(!hovered) return;
+  hovered.mesh.setMatrixAt(hovered.id, hovered.mesh.userData.originals[hovered.id]);
+  hovered.mesh.instanceMatrix.needsUpdate=true; hovered=null;
+}
+renderer.domElement.addEventListener('pointermove', e=>{
+  mouse.set((e.clientX/innerWidth)*2-1, -(e.clientY/innerHeight)*2+1);
+  raycaster.setFromCamera(mouse, camera);
+  const hits=raycaster.intersectObjects([solidMesh, glowMesh]);
+  if(hits.length && hits[0].instanceId!==undefined){
+    const mesh=hits[0].object, id=hits[0].instanceId, v=mesh.userData.list[id];
+    if(!hovered || hovered.mesh!==mesh || hovered.id!==id){
+      clearHover();
+      hoverDummy.position.set(v.x,v.y,v.z); hoverDummy.rotation.set(0,0,0); hoverDummy.scale.set(1.18,1.18,1.18); hoverDummy.updateMatrix();
+      mesh.setMatrixAt(id, hoverDummy.matrix); mesh.instanceMatrix.needsUpdate=true; hovered={mesh,id};
+    }
+    tooltip.style.display='block'; tooltip.style.left=(e.clientX+14)+'px'; tooltip.style.top=(e.clientY+14)+'px';
+    tooltip.innerHTML=`Voxel <b>(${v.x}, ${v.y}, ${v.z})</b><br><span style="color:#${v.color.getHexString()}">●</span> #${v.color.getHexString()} ${v.glow?'• glowing':''}`;
+  } else { clearHover(); tooltip.style.display='none'; }
+});
+renderer.domElement.addEventListener('click', ()=>{
+  raycaster.setFromCamera(mouse, camera);
+  const hits=raycaster.intersectObjects([solidMesh, glowMesh]);
+  if(hits.length && hits[0].instanceId!==undefined){
+    const v=hits[0].object.userData.list[hits[0].instanceId];
+    infoEl.textContent=`Selected voxel (${v.x}, ${v.y}, ${v.z}) — color #${v.color.getHexString()}${v.glow?' • warm glowing window/lantern':''}.`;
+  }
+});
+
+/* ---------------- Animate ---------------- */
+const clock=new THREE.Clock();
+function ease(t){ return t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+function animate(){
+  requestAnimationFrame(animate);
+  const delta=Math.min(clock.getDelta(), .05), time=clock.elapsedTime;
+
+  if(camTween){
+    camTween.t+=delta/camTween.dur;
+    const k=ease(Math.min(camTween.t,1));
+    camera.position.lerpVectors(camTween.startPos, camTween.endPos, k);
+    controls.target.lerpVectors(camTween.startTgt, camTween.endTgt, k);
+    if(camTween.t>=1) camTween=null;
+  }
+  controls.update();
+
+  // Train
+  if(trainEnabled){
+    trainX += trainDir * 2.1 * delta;
+    if(trainX>24) trainDir=-1;
+    if(trainX<-16) trainDir=1;
+    trainGroup.rotation.y = trainDir>0 ? 0 : Math.PI;
+    trainGroup.position.set(trainX, trackY(trainX)+.5, 0);
+    trainGroup.updateMatrixWorld(true);
+    trainWheels.forEach(w=>w.rotation.y += trainDir*delta*4.2);
+    trainSmokeTimer+=delta;
+    if(trainSmokeTimer>.09){
+      trainSmokeTimer=0;
+      const p=trainGroup.localToWorld(new THREE.Vector3(1.45,3.25,0));
+      spawnSmoke(p,.72,.8);
+    }
+  }
+  // Chimney smoke
+  chimneyTimer+=delta;
+  if(chimneyTimer>.18){
+    chimneyTimer=.12+rand()*.14;
+    const c=pick(chimneyPositions);
+    spawnSmoke(new THREE.Vector3(c.x+(rand()-.5)*.4, c.y, c.z+(rand()-.5)*.4), .88, 1);
+  }
+  smokePuffs.forEach(p=>{
+    if(!p.active) return;
+    p.life+=delta; const t=p.life/p.max;
+    if(t>=1){ p.active=false; p.mesh.visible=false; return; }
+    p.mesh.position.addScaledVector(p.vel, delta);
+    p.vel.y += .08*delta;
+    p.mesh.scale.setScalar((.55 + t*1.9) * p.growth);
+    p.mesh.material.opacity=.55*(1-t);
+    p.mesh.rotation.y += delta*.6;
+  });
+  // Walkers
+  walkers.forEach(w=>{
+    const a=w.route[w.idx], b=w.route[(w.idx+1)%w.route.length];
+    const dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
+    w.dist += w.speed*delta;
+    if(w.dist>=len){ w.dist-=len; w.idx=(w.idx+1)%w.route.length; }
+    else {
+      const t=w.dist/len;
+      w.group.position.set(a[0]+dx*t, 1.5+Math.abs(Math.sin(time*7))*0.06, a[1]+dz*t);
+      w.group.rotation.y=Math.atan2(dx,dz);
+    }
+  });
+  // Snowfall
+  if(snowfall.visible){
+    const arr=snowGeo.attributes.position.array;
+    for(let i=0;i<SNOW;i++){
+      arr[i*3+1] -= snowVel[i]*delta;
+      arr[i*3] += Math.sin(time*1.4+i)*.008 - .015*delta;
+      if(arr[i*3+1]<.4){ arr[i*3+1]=30; arr[i*3]=randInt(-38,38); arr[i*3+2]=randInt(-28,28); }
+    }
+    snowGeo.attributes.position.needsUpdate=true;
+  }
+  clouds.forEach(c=>{ c.group.position.x += c.speed*delta; if(c.group.position.x>52) c.group.position.x=-52; });
+  const ba=time*.055;
+  balloon.position.set(-5+Math.cos(ba)*24, 16+Math.sin(time*.6)*1.2, -12+Math.sin(ba)*14);
+  balloon.rotation.y=-ba;
+  auroras.forEach((m,i)=>m.opacity=auroraBase*(.75+.25*Math.sin(time*.7+i*1.3)));
+  halo.material.opacity=.12+.05*Math.sin(time*1.2);
+  flickerLights.forEach((f,i)=>f.light.intensity=f.base*(.93+.07*Math.sin(time*7+i*2.1)));
+
+  renderer.render(scene,camera);
+}
+animate();
+requestAnimationFrame(()=>document.getElementById('loading').classList.add('hidden'));
+
+addEventListener('resize', ()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

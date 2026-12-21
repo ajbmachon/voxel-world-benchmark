@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tropical Pirate Cove — Voxel Art</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{overflow:hidden;font-family:Georgia,serif;background:#071423;color:#fff}
+  canvas{display:block}
+  #ui{position:fixed;top:18px;left:18px;z-index:10;max-width:380px;pointer-events:none}
+  .title{
+    background:linear-gradient(135deg,rgba(20,10,2,.88),rgba(70,35,5,.82));
+    border:2px solid #e8b64c;border-radius:14px;padding:16px 18px;
+    box-shadow:0 10px 40px rgba(0,0,0,.55)
+  }
+  .title h1{font-size:28px;letter-spacing:1px;color:#ffd76a;text-shadow:0 2px 0 #6b3a00}
+  .title p{font-size:13px;line-height:1.5;color:#f4e3bc;margin-top:6px}
+  #panel{
+    position:fixed;left:18px;bottom:18px;z-index:10;display:flex;flex-wrap:wrap;gap:8px;max-width:700px
+  }
+  button{
+    pointer-events:auto;cursor:pointer;border:1px solid #e8b64c;color:#ffe9a8;
+    background:rgba(25,13,2,.88);padding:10px 14px;border-radius:999px;font-family:inherit;
+    font-weight:bold;font-size:13px;transition:.18s;box-shadow:0 5px 18px rgba(0,0,0,.4)
+  }
+  button:hover,button.active{background:#e8b64c;color:#3a2100;transform:translateY(-2px)}
+  #info{
+    position:fixed;right:18px;top:18px;z-index:10;width:260px;
+    background:rgba(4,20,32,.82);border:1px solid rgba(120,230,255,.45);border-radius:14px;
+    padding:15px 16px;font-size:13px;line-height:1.6;backdrop-filter:blur(6px)
+  }
+  #info h3{color:#7ef2ff;margin-bottom:6px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+  #hint{position:fixed;right:18px;bottom:18px;z-index:10;background:rgba(0,0,0,.55);padding:10px 13px;border-radius:10px;font-size:12px}
+  #loader{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:#071423;font-size:22px;color:#ffd76a;letter-spacing:3px}
+  @media(max-width:760px){#info{display:none}#ui{max-width:78vw}.title h1{font-size:22px}}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="loader">⚓ BUILDING THE COVE...</div>
+
+<div id="ui">
+  <div class="title">
+    <h1>🏴‍☠️ TROPICAL PIRATE COVE</h1>
+    <p>A hidden sea cave, a clifftop fortress, palm-lined shores and a galleon waiting for treasure — built entirely from colorful voxels.</p>
+  </div>
+</div>
+
+<div id="info">
+  <h3>🗺️ LEGEND</h3>
+  <div><span class="dot" style="background:#f5d67b"></span>Sandy Beach</div>
+  <div><span class="dot" style="background:#3fae4a"></span>Jungle &amp; Palms</div>
+  <div><span class="dot" style="background:#8a8a92"></span>Fortress Cliff</div>
+  <div><span class="dot" style="background:#ffd700"></span>Hidden Treasure</div>
+  <div><span class="dot" style="background:#2bd8e8"></span>Turquoise Sea</div>
+  <div style="margin-top:10px;color:#cfefff" id="stats">Voxels: ...</div>
+</div>
+
+<div id="panel">
+  <button onclick="setMode('day',this)" class="active">☀️ Day</button>
+  <button onclick="setMode('sunset',this)">🌅 Sunset</button>
+  <button onclick="setMode('night',this)">🌙 Night</button>
+  <button onclick="focusCam('cove')">🏝️ Cove</button>
+  <button onclick="focusCam('fortress')">🏰 Fortress</button>
+  <button onclick="focusCam('ship')">⛵ Galleon</button>
+  <button onclick="focusCam('cave')">💎 Sea Cave</button>
+  <button onclick="toggleRotate(this)">🔄 Auto-Orbit: ON</button>
+</div>
+
+<div id="hint">Drag to orbit &nbsp;•&nbsp; Scroll to zoom &nbsp;•&nbsp; Right-drag to pan</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Seeded random for a stable island ---------- */
+let seed = 12345;
+function rnd(){ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296; }
+function noise(x,z){ return Math.sin(x*.45+z*.31)*.5 + Math.cos(x*.23-z*.52)*.35 + rnd()*.25; }
+
+/* ---------- Scene ---------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x5fc9f2);
+scene.fog = new THREE.Fog(0x5fc9f2, 75, 155);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, .1, 400);
+camera.position.set(38, 28, 48);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI*.49;
+controls.minDistance = 12; controls.maxDistance = 110;
+controls.target.set(0,4,0);
+controls.autoRotate = true; controls.autoRotateSpeed = .55;
+
+const hemi = new THREE.HemisphereLight(0xbfefff, 0x8a5a25, 1.1);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2b0, 2.2);
+sun.position.set(35,55,25); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-55; sun.shadow.camera.right=55;
+sun.shadow.camera.top=55; sun.shadow.camera.bottom=-55;
+scene.add(sun);
+
+/* ---------- Voxel storage ---------- */
+const vox = new Map();        // main island
+const waterVox = [];          // animated
+const key = (x,y,z)=> x+','+y+','+z;
+
+function setV(x,y,z,color,map=vox){
+  if(y<0) return;
+  map.set(key(x,y,z), {x:Math.round(x), y:Math.round(y), z:Math.round(z), c:new THREE.Color(color)});
+}
+function box(map,x1,y1,z1,x2,y2,z2,color){
+  for(let x=x1;x<=x2;x++) for(let y=y1;y<=y2;y++) for(let z=z1;z<=z2;z++) setV(x,y,z,color,map);
+}
+function outlineBox(x1,y1,z1,x2,y2,z2,color){
+  for(let y=y1;y<=y2;y++){
+    for(let x=x1;x<=x2;x++){ setV(x,y,z1,color); setV(x,y,z2,color); }
+    for(let z=z1;z<=z2;z++){ setV(x1,y,z,color); setV(x2,y,z,color); }
+  }
+}
+const shades = (base, n)=>{ const c=new THREE.Color(base); const f=.85+rnd()*.3; c.multiplyScalar(f); return '#'+c.getHexString(); };
+
+/* ---------- Island terrain ---------- */
+const R=33;
+function terrainHeight(x,z){
+  const d = Math.sqrt((x*x)/(R*R) + (z*z)/((R*.82)*(R*.82)));
+  if(d>=1) return -1;
+  let h = 5.2*(1-d*d) + noise(x,z)*1.4;
+  // Fortress plateau NW
+  const fd = Math.hypot(x+23, z+18);
+  if(fd<13) h = Math.max(h, 9.5 - fd*.18 + noise(x,z)*.4);
+  // Cave cliff E
+  const cd = Math.hypot(x-23, z+7);
+  if(cd<11) h = Math.max(h, 6.5 - cd*.22 + noise(x,z)*.5);
+  // South beach flatten
+  if(z>13 && Math.abs(x)<20) h = Math.min(h, 2.2 + noise(x,z)*.5);
+  return Math.max(0, Math.round(h));
+}
+
+for(let x=-42;x<=42;x++){
+  for(let z=-36;z<=36;z++){
+    const h = terrainHeight(x,z);
+    for(let y=0;y<=h;y++){
+      let col;
+      if(y===h){
+        if(h<=1) col = shades(0xe8c979,1);
+        else if(h<=3) col = shades(0xf4d87e,1);
+        else if(h<=6) col = shades(0x45b34d,1);
+        else if(h<=8) col = shades(0x7a9a52,1);
+        else col = shades(0x8d8d96,1);
+      } else if(y>h-2 && h>3) col = shades(0x6b4a26,1);
+      else if(y<=1) col = shades(0xd9b96e,1);
+      else col = shades(0x79562c,1);
+      setV(x,y,z,col);
+    }
+    // Turquoise voxel water
+    if(h<2){
+      waterVox.push({x,y:2,z,phase:rnd()*Math.PI*2});
+    }
+  }
+}
+
+/* ---------- Hidden Sea Cave ---------- */
+const caveC={x:24,y:4,z:-6};
+for(let x=caveC.x-6;x<=caveC.x+6;x++)
+for(let y=0;y<=8;y++)
+for(let z=caveC.z-5;z<=caveC.z+5;z++){
+  const d = Math.hypot((x-caveC.x)/5.5,(y-caveC.y)/3.2,(z-caveC.z)/4.2);
+  if(d<1) vox.delete(key(x,y,z));
+}
+// Cave roof / stalactites
+for(let i=0;i<14;i++){
+  const x=caveC.x+Math.round(rnd()*6-3), z=caveC.z+Math.round(rnd()*4-2);
+  const len=1+Math.floor(rnd()*3);
+  for(let y=8;y>8-len;y--) setV(x,y,z,shades(0x777782,1));
+}
+// Treasure chest + gold + gems
+box(vox,22,3,-8,25,3,-5,0x7a4a18);
+box(vox,22,4,-8,25,4,-5,0x9a6220);
+box(vox,23,5,-7,24,5,-6,0xffd700);
+for(let i=0;i<28;i++) setV(21+Math.floor(rnd()*5),3, -9+Math.floor(rnd()*5), rnd()>.25?0xffd700:0xffe27a);
+for(let i=0;i<10;i++){
+  const cols=[0xff3fa4,0x2bd8ff,0xb46bff,0x53ff7a];
+  setV(20+Math.floor(rnd()*6),4,-10+Math.floor(rnd()*6), cols[i%4]);
+}
+// Cave sign post
+box(vox,18,3,2,18,5,2,0x6b3d12); box(vox,17,6,2,19,6,2,0x9a6220);
+
+/* ---------- Fortress on the cliff ---------- */
+const F={x:-23,z:-18,y:10};
+const stone=()=>shades(0x9999a3,1), stoneDark=()=>shades(0x6f6f7a,1);
+// Walls
+outlineBox(F.x-6,F.y,F.z-5, F.x+6,F.y+3,F.z+5, stone());
+// Gate
+box(vox,F.x-1,F.y,F.z+5, F.x+1,F.y+1,F.z+5, 0x4a2c10);
+box(vox,F.x-1,F.y+2,F.z+5, F.x+1,F.y+2,F.z+5, 0x6b3d12);
+// Corner towers
+[[-6,-5],[6,-5],[-6,5],[6,5]].forEach(([dx,dz])=>{
+  box(vox,F.x+dx-1,F.y,F.z+dz-1, F.x+dx+1,F.y+6,F.z+dz+1, stone());
+  box(vox,F.x+dx-2,F.y+7,F.z+dz-2, F.x+dx+2,F.y+7,F.z+dz+2, stoneDark());
+  // battlements
+  for(let a=-2;a<=2;a+=2){ setV(F.x+dx+a,F.y+8,F.z+dz-2,stone()); setV(F.x+dx+a,F.y+8,F.z+dz+2,stone()); }
+  setV(F.x+dx,F.y+8,F.z+dz,0x5a5a64);
+});
+// Central keep
+box(vox,F.x-3,F.y+4,F.z-3, F.x+3,F.y+8,F.z+3, shades(0xaaaab5,1));
+box(vox,F.x-4,F.y+9,F.z-4, F.x+4,F.y+9,F.z+4, stoneDark());
+for(let a=-3;a<=3;a+=2){ setV(F.x+a,F.y+10,F.z-4,stone()); setV(F.x+a,F.y+10,F.z+4,stone()); }
+// Windows, cannons, crates, flag
+setV(F.x-1,F.y+6,F.z+4,0xffe08a); setV(F.x+1,F.y+6,F.z+4,0xffe08a);
+setV(F.x,F.y+6,F.z-4,0xffe08a); setV(F.x-2,F.y+6,F.z-4,0xffe08a);
+box(vox,F.x-2,F.y,F.z-2,F.x-1,F.y,F.z-1,0x33333a); box(vox,F.x+1,F.y,F.z+1,F.x+2,F.y,F.z+2,0x33333a);
+box(vox,F.x-5,F.y,F.z+3,F.x-4,F.y+1,F.z+4,0x8a5a24); box(vox,F.x+4,F.y,F.z-3,F.x+5,F.y+1,F.z-2,0x8a5a24);
+// Flag pole + red flag
+box(vox,F.x,F.y+10,F.z,F.x,F.y+14,F.z,0x5a3a14);
+for(let i=0;i<4;i++) setV(F.x+1+i,F.y+14,F.z,0xd92b2b);
+// Torches
+[[-4,4],[4,-4]].forEach(([dx,dz])=>{ box(vox,F.x+dx,F.y,F.z+dz,F.x+dx,F.y+2,F.z+dz,0x5a3a14); setV(F.x+dx,F.y+3,F.z+dz,0xff9d1a); });
+
+/* ---------- Helper builders ---------- */
+function palm(x,z,h=7,lean=0){
+  let px=x,pz=z;
+  for(let i=0;i<h;i++){
+    setV(px,i+terrainHeight(x,z),pz, i%2?0x8a5a2b:0x9a6b32);
+    if(i>3){ px+=lean; pz+=Math.round(lean/2); }
+  }
+  const topY=terrainHeight(x,z)+h;
+  for(let a=0;a<8;a++){
+    const dx=Math.round(Math.cos(a*Math.PI/4)*2), dz=Math.round(Math.sin(a*Math.PI/4)*2);
+    setV(px+dx,topY,pz+dz,0x2f9e3e);
+    setV(px+dx*2,topY-1,pz+dz*2,0x42c74f);
+    setV(px+dx,topY+1,pz+dz,0x6ee06b);
+  }
+  setV(px,topY,pz,0xb57a35); setV(px+1,topY+1,pz,0xff9d1a); // coconut
+}
+function barrel(x,y,z){
+  for(let dy=0;dy<3;dy++) box(vox,x-1,y+dy,z-1,x+1,y+dy,z+1, dy===1?0x7a4a18:0x9a6220);
+  box(vox,x-1,y+1,z-1,x+1,y+1,z-1,0x33333a); box(vox,x-1,y+1,z+1,x+1,y+1,z+1,0x33333a);
+}
+function crate(x,y,z,c=0x9a6220){ box(vox,x,y,z,x+1,y+1,z+1,c); box(vox,x,y,z,x,y+1,z+1,0x6b3d12); }
+function rock(x,z,s=1){ const y=terrainHeight(x,z); for(let i=0;i<s;i++) for(let j=0;j<s;j++) setV(x+i,y,z+j,shades(0x8f8f99,1)); }
+function bush(x,z){ const y=terrainHeight(x,z); setV(x,y+1,z,0x2f9e3e); setV(x+1,y+1,z,0x3fbf4a); setV(x,y+2,z,0x5ed65f); }
+function umbrella(x,z){ const y=terrainHeight(x,z); box(vox,x,y,z,x,y+3,z,0xffffff); for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++) if(Math.abs(dx)+Math.abs(dz)<=2) setV(x+dx,y+4,z+dz, (dx+dz)%2?0xff5a4e:0xffffff); }
+
+// Palms, vegetation, beach props
+[[-12,12,7,1],[-6,18,8,-1],[4,20,7,1],[12,14,8,0],[-17,6,7,-1],[8,-14,8,1],[16,2,7,0],[-9,-6,8,1],[2,-19,7,-1],[-28,10,8,1],[14,-20,7,0]].forEach(([x,z,h,l])=>palm(x,z,h,l));
+for(let i=0;i<35;i++) bush(Math.floor(rnd()*36-18), Math.floor(rnd()*28-14));
+for(let i=0;i<16;i++) rock(Math.floor(rnd()*40-20), Math.floor(rnd()*30-15), 1+Math.floor(rnd()*2));
+umbrella(-3,20); umbrella(9,21);
+barrel(-5,terrainHeight(-5,18)+1,18); crate(-4,terrainHeight(-4,18)+1,19); crate(-4,terrainHeight(-4,18)+3,19);
+barrel(14,3,16); crate(15,3,17,0x7a4a18);
+// Starfish + shells
+setV(3,3,22,0xff7a4e); setV(4,3,22,0xff9d5a); setV(-8,3,20,0xffd1e8); setV(7,3,23,0xffffff);
+
+// Wooden dock (south)
+for(let z=20;z<=34;z++){
+  box(vox,3,3,z,7,3,z,0x9a6220);
+  box(vox,3,3,z,3,3,z,0x6b3d12); box(vox,7,3,z,7,3,z,0x6b3d12);
+  if(z%3===0){ setV(3,2,z-1,0x5a3a14); setV(7,2,z-1,0x5a3a14); setV(3,4,z-1,0xff9d1a); setV(7,4,z-1,0xff9d1a); }
+}
+crate(5,4,22); barrel(6,4,27);
+// Rope / mast on dock
+box(vox,5,4,30,5,6,30,0x5a3a14);
+
+/* ---------- Pirate Galleon (separate bobbing group) ---------- */
+const shipVox = new Map();
+function shipV(x,y,z,c){ shipVox.set(key(x,y,z),{x,y,z,c:new THREE.Color(c)}); }
+function shipBox(x1,y1,z1,x2,y2,z2,c){ for(let x=x1;x<=x2;x++)for(let y=y1;y<=y2;y++)for(let z=z1;z<=z2;z++) shipV(x,y,z,c); }
+// Hull — tapered bow / stern
+for(let x=-8;x<=8;x++){
+  const taper = Math.abs(x)>6 ? 1 : (Math.abs(x)>4 ? 2 : 3);
+  const bowLift = Math.max(0, (Math.abs(x)-5)*1);
+  for(let z=-taper;z<=taper;z++){
+    shipV(x, bowLift, z, 0x6e3f16);
+    shipV(x, bowLift+1, z, 0x8a5420);
+    if(Math.abs(z)===taper) shipV(x, bowLift+2, z, 0xa86528);
+  }
+  shipV(x, bowLift+2, 0, 0x9a6220);
+}
+// Deck, rails, stern castle
+shipBox(-7,3,-2,7,3,2,0xb07a35);
+shipBox(-5,4,-3,-5,6,-3,0x7a4a18); shipBox(-5,4,3,-5,6,3,0x7a4a18);
+shipBox(6,4,-2,8,6,2,0x7a4a18); // stern cabin
+shipV(6,7,0,0xffe08a); shipV(7,7,-1,0xffe08a); shipV(7,7,1,0xffe08a);
+for(let x=-7;x<=7;x++){ shipV(x,4,-3,0x5a3a14); shipV(x,4,3,0x5a3a14); }
+// Masts + sails
+function mast(x,h,sailW,sailH){
+  shipBox(x,3,0,x,h,0,0x4a2c10);
+  for(let y=4;y<4+sailH;y++){
+    for(let dz=-sailW;dz<=sailW;dz++){
+      const edge = Math.abs(dz)===sailW;
+      shipV(x+1, y, dz, edge && y%2===0 ? 0xd92b2b : 0xf7f3e6);
+      shipV(x-1, y, dz, edge && y%3===0 ? 0xd92b2b : 0xeae4d0);
+    }
+  }
+  // skull on largest sail
+  if(sailW>=3){ shipV(x+1,6,0,0x222222); shipV(x+1,6,-1,0x222222); shipV(x+1,6,1,0x222222); }
+  // flag
+  for(let i=1;i<=3;i++) shipV(x+i,h,0, i===2?0x111111:0xd92b2b);
+}
+mast(-4,13,3,7); mast(1,15,3,8); mast(6,11,2,5);
+// Cannons on deck
+[-3,0,3].forEach(x=>{ shipV(x,4,-2,0x22222a); shipV(x,4,2,0x22222a); shipV(x,5,-2,0x111116); shipV(x,5,2,0x111116); });
+// Treasure + barrels on ship
+crate(-6,4,-1); barrel(4,4,-1); setV(-2,4,1,0xffd700);
+
+// Build InstancedMesh from a voxel map
+function buildMesh(map, {transparent=false, opacity=1}={}){
+  const geo = new THREE.BoxGeometry(1,1,1);
+  const mat = new THREE.MeshLambertMaterial({transparent, opacity});
+  const mesh = new THREE.InstancedMesh(geo, mat, map.size);
+  const d = new THREE.Object3D(); let i=0;
+  map.forEach(v=>{ d.position.set(v.x,.5+v.y,v.z); d.updateMatrix(); mesh.setMatrixAt(i,d.matrix); mesh.setColorAt(i,v.c); i++; });
+  mesh.castShadow = !transparent; mesh.receiveShadow = true;
+  mesh.instanceMatrix.needsUpdate = true; if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+  return mesh;
+}
+
+scene.add(buildMesh(vox));
+
+const shipGroup = new THREE.Group();
+shipGroup.add(buildMesh(shipVox));
+shipGroup.position.set(18,1.2,21); shipGroup.rotation.y=-.55;
+scene.add(shipGroup);
+
+// Rigging lines
+const rigPts=[];
+[[-4,13,0],[8,5,0],[-4,13,0],[-8,4,0],[1,15,0],[8,5,0],[1,15,0],[-8,4,0],[6,11,0],[8,6,0]].forEach(p=>rigPts.push(new THREE.Vector3(...p)));
+const rig = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rigPts), new THREE.LineBasicMaterial({color:0x2a1a08}));
+shipGroup.add(rig);
+
+// Animated water voxels
+const waterMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1,.55,1),
+  new THREE.MeshLambertMaterial({transparent:true, opacity:.72, color:0xffffff}), waterVox.length);
+const dummy = new THREE.Object3D();
+waterVox.forEach((v,i)=>{ v.index=i; v.c=new THREE.Color(v.x%2?0x22c8e6:0x35e0d8); waterMesh.setColorAt(i,v.c); });
+scene.add(waterMesh);
+
+// Underwater coral / seaweed
+const coralCols=[0xff5a8a,0xff9d4e,0xb46bff,0x2bd8ff];
+for(let i=0;i<50;i++){
+  const x=Math.floor(rnd()*70-35), z=Math.floor(rnd()*60-30);
+  if(terrainHeight(x,z)<2) setV(x,2,z, coralCols[i%4]);
+}
+scene.add(buildMesh(new Map([...vox].filter(([k,v])=>v.y===2 && v.x!==undefined && coralCols.includes('#'+v.c.getHexString())))));
+
+/* ---------- Clouds ---------- */
+const clouds=[];
+for(let i=0;i<7;i++){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.92});
+  [[0,0,0,5,2,3],[3,0,1,4,2,3],[-3,0,-1,4,2,3]].forEach(([x,y,z,sx,sy,sz])=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat); m.position.set(x,y,z); g.add(m);
+  });
+  g.position.set(rnd()*90-45, 24+rnd()*8, rnd()*70-35);
+  scene.add(g); clouds.push(g);
+}
+
+/* ---------- Flying birds ---------- */
+const birds=[];
+for(let i=0;i<5;i++){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshLambertMaterial({color:0x22242a});
+  const b1=new THREE.Mesh(new THREE.BoxGeometry(2,.15,.4),mat);
+  const b2=b1.clone(); b1.position.x=-1; b2.position.x=1;
+  g.add(b1,b2); g.userData={r:18+i*4, h:14+i*1.5, s:.35+i*.07, p:i*1.3, b1,b2};
+  scene.add(g); birds.push(g);
+}
+
+/* ---------- Torch lights ---------- */
+const torchLights=[];
+[[-19,14,-14],[ -19,14,-22],[18,6,2],[24,6,-6]].forEach(p=>{
+  const l=new THREE.PointLight(0xff9d1a, 18, 16, 1.8); l.position.set(...p); scene.add(l); torchLights.push(l);
+});
+
+/* ---------- UI ---------- */
+document.getElementById('stats').innerHTML =
+  `Voxels: <b>${vox.size + waterVox.length + shipVox.size}</b><br>Island • Fortress • Cave • Galleon`;
+document.getElementById('loader').style.display='none';
+
+const modes={
+  day:{bg:0x5fc9f2,hemi:1.1,sun:2.2,sunC:0xfff2b0,pos:[35,55,25],fog:0x5fc9f2},
+  sunset:{bg:0xff8a4d,hemi:.75,sun:1.8,sunC:0xff9a3d,pos:[-45,18,20],fog:0xff8a4d},
+  night:{bg:0x071423,hemi:.25,sun:.45,sunC:0x8fb8ff,pos:[-20,45,-20],fog:0x071423}
+};
+window.setMode=(name,btn)=>{
+  document.querySelectorAll('#panel button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  const m=modes[name];
+  scene.background.set(m.bg); scene.fog.color.set(m.fog);
+  hemi.intensity=m.hemi; sun.intensity=m.sun; sun.color.set(m.sunC); sun.position.set(...m.pos);
+};
+window.toggleRotate=(btn)=>{ controls.autoRotate=!controls.autoRotate; btn.textContent=`🔄 Auto-Orbit: ${controls.autoRotate?'ON':'OFF'}`; };
+const views={
+  cove:{p:[38,28,48],t:[0,4,0]},
+  fortress:{p:[-38,26,10],t:[-23,13,-18]},
+  ship:{p:[32,13,38],t:[18,5,21]},
+  cave:{p:[38,10,10],t:[24,4,-6]}
+};
+let camAnim=null;
+window.focusCam=(name)=>{
+  const v=views[name];
+  camAnim={fp:camera.position.clone(), tp:new THREE.Vector3(...v.p), ft:controls.target.clone(), tt:new THREE.Vector3(...v.t), k:0};
+};
+
+/* ---------- Animate ---------- */
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const t=clock.getElapsedTime();
+
+  // Water waves
+  waterVox.forEach(v=>{
+    dummy.position.set(v.x, 2.3+Math.sin(t*1.4+v.phase)*.13, v.z);
+    dummy.updateMatrix(); waterMesh.setMatrixAt(v.index,dummy.matrix);
+  });
+  waterMesh.instanceMatrix.needsUpdate=true;
+
+  // Ship bobbing
+  shipGroup.position.y = 1.2 + Math.sin(t*1.1)*.22;
+  shipGroup.rotation.z = Math.sin(t*.9)*.025;
+  shipGroup.rotation.x = Math.sin(t*.7+1)*.02;
+
+  clouds.forEach((c,i)=>{ c.position.x += .025 + i*.003; if(c.position.x>55) c.position.x=-55; });
+  birds.forEach(b=>{
+    const u=b.userData; const a=t*u.s+u.p;
+    b.position.set(Math.cos(a)*u.r, u.h+Math.sin(t*2+u.p)*.8, Math.sin(a)*u.r);
+    b.rotation.y=-a;
+    const flap=Math.sin(t*10+u.p)*.45; b.userData.b1.rotation.z=flap; b.userData.b2.rotation.z=-flap;
+  });
+  torchLights.forEach((l,i)=> l.intensity = 16 + Math.sin(t*11+i*2)*4 + rnd()*2);
+
+  if(camAnim){
+    camAnim.k += .035;
+    const k = camAnim.k>=1 ? 1 : 1-Math.pow(1-camAnim.k,3);
+    camera.position.lerpVectors(camAnim.fp,camAnim.tp,k);
+    controls.target.lerpVectors(camAnim.ft,camAnim.tt,k);
+    if(camAnim.k>=1) camAnim=null;
+  }
+
+  controls.update();
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
