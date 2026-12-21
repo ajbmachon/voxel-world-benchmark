@@ -1,65 +1,100 @@
-# Voxel Worlds on DGX Spark
+# Voxel Worlds on DGX Spark & Mac
 
 Outputs from the [8-World Voxel Art Benchmark](https://github.com/ivanfioravanti/8-world-voxel-benchmark)
-(eight short prompts, each asking for one self-contained HTML Three.js voxel world), generated locally on
-NVIDIA DGX Spark hardware.
+(eight short prompts, each asking for one self-contained HTML Three.js voxel world), generated locally across
+my DGX Spark fleet and Mac.
 
-**Live gallery:** https://andremachon.github.io/voxel-world-benchmark/ (open `index.html` after clone too;
-every scene is a single self-contained HTML file that only needs internet for the Three.js CDN).
+**Live filterable gallery:** https://ajbmachon.github.io/voxel-world-benchmark/
 
-## Models
+Every scene is a single self-contained HTML file (needs internet only for the Three.js CDN).
+The landing page at [`index.html`](index.html) is a filterable gallery — filter by **model**, **world**,
+**standard vs looped**, **status**, free-text search, and sort by tokens; the status filter defaults to
+working + repaired (pick "all runs (incl. broken)" to see failed generations). The same data is in
+[`data/results.json`](data/results.json).
 
-| Model | Where | What ran |
+## What ran
+
+| Model | Hardware | Variants | Runs | Loads clean |
+|---|---|---|---|---:|
+| **DeepSeek-V4.1-Flash-1214** | 2× DGX Spark (TensorFold, 256k ctx) | standard | 8 worlds | 8/8 |
+| **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | 1× DGX Spark (8 streams, 320k ctx) | medium & xhigh reasoning effort | pirate-cove, alpine-village × 2 efforts | 4/4 (1 repaired) |
+| **Qwen4 35B-A3B** | Mac (Sushi STQ, MLX) | standard vs loop ×3 (plus high effort, thinking-cap, CD variants) | 15 | 7/15 |
+| **Qwen3.8-Flash-Next** | 2× DGX Spark (TensorFold) | standard vs loop ×4 (4-pass adapter) | 5 | 1/5 (+1 repaired) |
+| **Inkling 2 Mini** | Mac (mtplx) | high & xhigh effort, never looped | 4 | 1/4 |
+
+"Loads clean" = Playwright Chromium loaded the page with zero console/page errors and a non-blank canvas
+(repaired copies count in the clean column and are marked `repaired` below).
+
+## Standard vs looped
+
+Same prompts, same budget, same machine per pair. Looped = a runtime loop adapter re-runs a middle layer
+band at decode time (Qwen4: T3 adapter, 3 passes; Qwen3.8: 4-pass adapter). Standard = base model, no adapter.
+
+| Model / arm | World | Tokens | Wall (s) | Outcome |
+|---|---|---:|---:|---|
+| Qwen4 standard (`stock_t1_med`, medium) | medieval-castle | 14,809 | 224 | broken — syntax typo |
+| Qwen4 standard (`stock_t1_med`, medium) | pirate-cove | 36,389 | 582 | broken — syntax typo |
+| Qwen4 loop ×3 (`loop_t3_med`, medium) | medieval-castle | 35,430 | 903 | **working**, 1,179 colours |
+| Qwen4 loop ×3 (`loop_t3_med`, medium) | pirate-cove | 34,456 | 899 | **working**, 1,097 colours |
+| Qwen3.8 standard (`spark_stock`) | medieval-castle | 65,536 | 1,258–3,306 | broken — truncated at budget, canvas never draws |
+| Qwen3.8 standard (`spark_stock`) | pirate-cove | 65,536 | 1,319 | broken — truncated at budget, blank canvas |
+| Qwen3.8 loop ×4 (`spark_loop4`) | medieval-castle | 62,326 | 2,368 | broken — `ReferenceError: y is not defined` (hand-repair works) |
+| Qwen3.8 loop ×4 (`spark_loop4`) | pirate-cove | 59,622 | 2,276 | **working** (113 colours) |
+| Inkling 2 Mini (`inkling_high`) | medieval-castle | 65,333 | 1,519 | **working** (685 colours) |
+| Inkling 2 Mini (`inkling_high`) | pirate-cove | 65,536 | 1,604 | broken — truncated |
+| Inkling 2 Mini (`inkling_xhigh`) | both worlds | 65,536 | ~1,650 | broken — truncated |
+
+Highlights from the longer write-up (`LEARNINGS.md` in the private lab):
+- At **medium effort** the Qwen4 loop adapter turns two broken worlds into the most colour-rich artifacts in
+  the whole set — 38 tok/s looped vs 62 unlooped, and ~20% fewer reasoning tokens.
+- Looped arms finish more worlds but still ship the same API-level mistakes; the reliable bug-fixer is
+  **generate → verify in a real browser → feed the error back**, not the adapter.
+- Qwen3.8 stock truncates both worlds at the 64k output budget; its 4-pass adapter finishes one and half-renders
+  the other. Inkling spends ~85–93% of its budget on reasoning and ignores a reasoning-token cap entirely.
+
+## Glimmer: the alpine-village repair (needed correction)
+
+On **medium effort**, `alpine-village` crashed Chromium on load (`Page crashed`) while `pirate-cove` rendered.
+Root cause: the generated `pine()` helper called `box(x,h+1,z,1,2*s,C.trunkDark)` — one argument short, so the
+colour integer was used as the z-extent and the page tried to allocate ~4.8 million voxels, killing the
+renderer (V8 OOM). The shipped artifact is a minimally corrected copy:
+
+- added the missing depth argument: `box(x,h+1,z,1,2*s,1,C.trunkDark)`
+- pulled the camera out of the trees to `(38, 30, 50)`
+
+It now loads with 0 console errors and 621 distinct colours. At **xhigh effort** both worlds rendered
+cleanly without repair.
+
+## Repaired artifacts (`fixed/`)
+
+Hand-repaired copies where the original failed verification; each card shows the fix applied:
+
+| File | Model | Fix |
 |---|---|---|
-| **DeepSeek-V4.1-Flash-1214** | TP=2 DGX Spark pair (256K ctx) | all 8 worlds, verified 0 console errors each |
-| **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | one DGX Spark (gx10-3, 8 streams, 320k ctx) | `pirate-cove` + `alpine-village` at medium and xhigh effort |
+| `fixed/stock_t1_medieval-castle_repaired.html` | Qwen4 stock | deleted a no-op line whose typo (`0?`) broke parsing |
+| `fixed/stock_t1_cyberpunk-alley_repaired.html` | Qwen4 stock | `gv()` now returns its block; scale coerced; camera pulled back |
+| `fixed/spark_loop4_medieval-castle_repaired.html` | Qwen3.8 loop ×4 | `setColorAt` needs a `THREE.Color`, not a hex number |
 
-## What is in here
+## Layout
 
 ```
-index.html                          gallery of all worlds (screenshots + links)
-deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md
-muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png (where the page renders)
-prompts/                            the benchmark prompts Glimmer ran (verbatim upstream)
+index.html                          filterable gallery (data inlined + data/results.json)
+data/results.json                   every run: model, host, mode, arm, world, status, metrics, links
+deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
+muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
+qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
+qwen3.8-flash-next/<arm>/<world>/   index.html, shot.png
+inkling-2-mini/<arm>/<world>/       index.html, shot.png
+fixed/                              hand-repaired artifacts + screenshots
+prompts/                            the 8 benchmark prompts, verbatim upstream
 ```
 
-## DeepSeek-V4.1-Flash-1214 — all 8 worlds
+## Adding a model or a run
 
-| World | Rendered voxels | Output tokens | Views | Times of day |
-|---|---:|---:|---:|---:|
-| [Medieval Castle](deepseek-v4.1-flash-1214/medieval-castle/index.html) | 75,028 | 23,937 | 7 | 4 |
-| [Mediterranean Harbor](deepseek-v4.1-flash-1214/mediterranean-harbor/index.html) | 60,621 | 24,469 | 6 | 4 |
-| [Floating Sky Island](deepseek-v4.1-flash-1214/floating-sky-island/index.html) | 23,975 | 24,560 | 6 | 4 |
-| [Pirate Cove](deepseek-v4.1-flash-1214/pirate-cove/index.html) | 55,397 | 35,578 | 6 | 4 |
-| [Jungle Temple](deepseek-v4.1-flash-1214/jungle-temple/index.html) | 89,704 | 23,610 | 6 | 4 |
-| [Treehouse Village](deepseek-v4.1-flash-1214/treehouse-village/index.html) | 98,680 | 24,011 | 6 | 4 |
-| [Cyberpunk Alley](deepseek-v4.1-flash-1214/cyberpunk-alley/index.html) | 94,070 | 20,210 | 6 | 4 |
-| [Alpine Village](deepseek-v4.1-flash-1214/alpine-village/index.html) | 123,344 | 23,835 | 6 | 4 |
-| **total** | **620,819** | **200,210** | | |
-
-Every DeepSeek world loads with zero console/page errors and includes viewpoint buttons and four lighting moods
-(dawn/noon/golden/night). The per-world `showcase.mp4` clips from the original run are intentionally not
-included to keep this repo light.
-
-## Muse-Glimmer-1.5 — pirate-cove & alpine-village
-
-Served on a single DGX Spark (GB10) with `PARALLEL=8`, `CONTEXT=327680`, FP8 paged KV, DFlash-2 speculation.
-Output budget 65,536 tokens with a 24,576-token thinking budget; two worlds ran concurrently as 2 of the 8 streams.
-
-| Effort | World | Output tokens | Wall (s) | HTML bytes | Result |
-|---|---|---:|---:|---:|---|
-| medium | [pirate-cove](muse-glimmer-1.5/medium/pirate-cove/index.html) | 9,371 | 148.5 | 19,904 | loads clean, 0 errors, 900 distinct colours |
-| medium | [alpine-village](muse-glimmer-1.5/medium/alpine-village/index.html) | 7,978 | 132.2 | 17,890 | page crash in Chromium (renderer died at load); kept for the record |
-| xhigh | [pirate-cove](muse-glimmer-1.5/xhigh/pirate-cove/index.html) | 43,336 | 807.3 | 34,065 | loads clean, 0 errors, 949 distinct colours |
-| xhigh | [alpine-village](muse-glimmer-1.5/xhigh/alpine-village/index.html) | 40,516 | 802.5 | 41,095 | loads clean, 0 errors, 610 distinct colours |
-
-At medium effort, `pirate-cove` renders cleanly while `alpine-village` crashes Chromium on load; at xhigh
-effort both render cleanly, with roughly 4–6× the output tokens of medium.
-
-## Reproducing
-
-Prompts are the upstream benchmark's `prompt.md`, unmodified. Verification: headless Chromium via Playwright
-(`preserveDrawingBuffer` forced) checking zero console/page errors, non-blank canvas and distinct-colour count.
+1. Drop the artifact under the model's directory and a screenshot next to it.
+2. Append one object to the `ENTRIES` list in the builder (or to `data/results.json`) with `model`, `host`,
+   `mode` (`standard`/`looped`), `arm`, `world`, `status` (`working`/`repaired`/`broken`), metrics, `href`, `thumb`.
+3. Regenerate `index.html` and push — the gallery picks up any new model, world or arm in its filters automatically.
 
 ## License
 

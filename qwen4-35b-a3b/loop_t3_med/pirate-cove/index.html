@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tropical Pirate Cove — Voxel Art</title>
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:#0a1a2a;font-family:'Segoe UI',Arial,sans-serif}
+  #hud{position:fixed;top:0;left:0;padding:14px 20px;color:#fff;z-index:10;pointer-events:none;
+       text-shadow:0 2px 8px rgba(0,0,0,.6)}
+  #hud h1{margin:0;font-size:26px;letter-spacing:1px}
+  #hud p{margin:4px 0 0;font-size:12px;opacity:.85}
+  #stats{position:fixed;bottom:10px;left:16px;color:#ffe9b0;font-size:11px;z-index:10;
+         text-shadow:0 1px 4px #000;opacity:.8;pointer-events:none}
+  #vig{position:fixed;inset:0;pointer-events:none;z-index:5;
+       background:radial-gradient(ellipse at center,transparent 55%,rgba(10,20,40,.45) 100%)}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<div id="hud">
+  <h1>🏴‍☠️ Tropical Pirate Cove</h1>
+  <p>drag to orbit &nbsp;•&nbsp; scroll to zoom &nbsp;•&nbsp; scene auto-rotates when idle</p>
+</div>
+<div id="stats"></div>
+<div id="vig"></div>
+<script>
+/* ============================================================
+   TROPICAL PIRATE COVE — procedural voxel scene (Three.js)
+   ============================================================ */
+
+// ---------- palette ----------
+const C = {
+  sand:0xe9d58a, sandDark:0xd4bc6e, seabed:0xd8c98a, seabed2:0xc7b271,
+  grass1:0x54b04a, grass2:0x3f9b4f, grass3:0x6cc85e,
+  rock1:0x8a8378, rock2:0x6f6a60, rock3:0x9b9488, rockDark:0x4a453e,
+  dirt:0x6b5233, caveRock:0x3a352e, caveRock2:0x2e2a24,
+  wood1:0x8b5a2b, wood2:0x6e4520, wood3:0xa0703c, plank:0x9c6b35,
+  darkWood:0x4e3016, hullRed:0x8a3324,
+  sail:0xf2ead8, sailShade:0xd9cfb4, black:0x1a1a1f, white:0xf5f5f0,
+  red:0xc0392b, gold:0xffc93c, goldDark:0xd4a017,
+  leaf1:0x2e8b57, leaf2:0x3fa060, leaf3:0x57b96b, coconut:0x5a3a1a,
+  torch:0xffb347, torch2:0xff7733, iron:0x2b2b2b, rope:0xc9b47e
+};
+const WATER = 4, R = 55, SIZE = R*2+1;
+const pick = a => a[(Math.random()*a.length)|0];
+
+// ---------- noise ----------
+function hash2(x,z){ const s=Math.sin(x*127.1+z*311.7)*43758.5453123; return s-Math.floor(s); }
+function vnoise(x,z){
+  const xi=Math.floor(x), zi=Math.floor(z), xf=x-xi, zf=z-zi;
+  const u=xf*xf*(3-2*xf), v=zf*zf*(3-2*zf);
+  const a=hash2(xi,zi), b=hash2(xi+1,zi), c=hash2(xi,zi+1), d=hash2(xi+1,zi+1);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+const fbm=(x,z)=>vnoise(x,z)*.6+vnoise(x*2.1+5.2,z*2.1+1.3)*.3+vnoise(x*4.3+9.1,z*4.3+7.7)*.15;
+function smooth(a,b,x){ x=Math.min(1,Math.max(0,(x-a)/(b-a))); return x*x*(3-2*x); }
+
+// ---------- heightmap ----------
+function heightAt(x,z){
+  const n=fbm(x*0.07,z*0.07);
+  let h=-2+n*2.5;                                     // seabed
+  const bx=x, bz=(z-18)*1.08;
+  const bd=Math.sqrt(bx*bx+bz*bz);
+  let land=smooth(15,24,bd)*(1-smooth(26,42,z));      // island ring, open sea south
+  const lh=land*(WATER+1.5+n*3+land*2);
+  if(lh>h) h=lh;
+  const cm=smooth(-4,-18,z)*(1-smooth(36,52,Math.abs(x+2)));  // north cliff
+  if(cm>0){ const ch=cm*(16+n*10+vnoise(x*0.16+9,z*0.16)*6); if(ch>h)h=ch; }
+  const pd=Math.max(Math.abs(x+12)/10,Math.abs(z+30)/8);      // fortress plateau
+  const pm=1-smooth(0.72,1.1,pd);
+  if(pm>0 && h>14) h=h+(23-h)*pm;
+  return h;
+}
+const H=new Float32Array(SIZE*SIZE);
+const getH=(x,z)=>H[Math.min(SIZE-1,Math.max(0,x+R))+Math.min(SIZE-1,Math.max(0,z+R))*SIZE];
+for(let x=-R;x<=R;x++)for(let z=-R;z<=R;z++)H[x+R+(z+R)*SIZE]=heightAt(x,z);
+
+// ---------- voxel store ----------
+const vox=new Map();
+const K=(x,y,z)=>x+','+y+','+z;
+function V(x,y,z,c){ vox.set(K(Math.round(x),Math.round(y),Math.round(z)),c); }
+const glow=[], flags=[];
+function G(x,y,z,c){ glow.push({x:Math.round(x),y:Math.round(y),z:Math.round(z),c}); }
+function FLAG(x,y,z,c,ax){ flags.push({x,y,z,c,ax}); }
+
+// ---------- terrain ----------
+function terrainColor(x,z,y,h,nm){
+  if(y!==h) return (h>12)? pick([C.rockDark,C.rock2,C.dirt]) : pick([C.dirt,C.rockDark,C.rock2]);
+  if(h<WATER-1) return pick([C.seabed,C.seabed2]);
+  const steep=h-nm>2;
+  if(h<=WATER+1||steep&&h<12) return pick([C.sand,C.sandDark]);
+  if(h<=WATER+3) return vnoise(x*0.3,z*0.3)>0.5?pick([C.sand,C.grass1]):pick([C.grass1,C.grass2]);
+  if(h<15) return pick([C.grass1,C.grass2,C.grass3,C.grass2]);
+  return pick([C.rock1,C.rock2,C.rock3]);
+}
+for(let x=-R;x<=R;x++)for(let z=-R;z<=R;z++){
+  const h=Math.round(getH(x,z));
+  const nm=Math.round(Math.min(getH(x-1,z),getH(x+1,z),getH(x,z-1),getH(x,z+1)));
+  let base=Math.min(h-3,nm);
+  if(nm<WATER) base=Math.min(base,WATER-4);
+  base=Math.max(base,-6);
+  for(let y=base;y<=h;y++) V(x,y,z,terrainColor(x,z,y,h,nm));
+}
+
+// ---------- hidden sea cave (carved into cliff) ----------
+const CV={x:-14,y:5.5,z:-18,rx:5,ry:4,rz:8};
+for(let x=-22;x<=-6;x++)for(let y=0;y<=11;y++)for(let z=-28;z<=-8;z++){
+  const d=((x-CV.x)/CV.rx)**2+((y-CV.y)/CV.ry)**2+((z-CV.z)/CV.rz)**2;
+  if(d<1) vox.delete(K(x,y,z));
+  else if(d<1.7&&vox.has(K(x,y,z))) vox.set(K(x,y,z),pick([C.caveRock,C.caveRock2]));
+}
+for(let x=-21;x<=-7;x++)for(let z=-27;z<=-9;z++){           // cave floor
+  if(((x-CV.x)/CV.rx)**2+((z-CV.z)/CV.rz)**2<0.8){
+    const inside=((5-CV.y)/CV.ry)**2+((z-CV.z)/CV.rz)**2+((x-CV.x)/CV.rx)**2;
+    if(inside<1.15){ V(x,1,z,pick([C.rockDark,C.caveRock])); V(x,2,z,pick([C.caveRock,C.rockDark,C.sandDark])); }
+  }
+}
+// cave treasure hoard
+for(let dx=0;dx<4;dx++)for(let dz=0;dz<3;dz++)for(let dy=0;dy<3-dx;dy++)
+  V(-15+dx,3+dy,-23+dz, pick([C.gold,C.goldDark,C.gold]));
+V(-15,3,-23,C.gold);
+[[C.gold,-14,4,-22],[C.gold,-16,3,-21],[C.goldDark,-13,3,-23]].forEach(g=>V(g[1],g[2],g[3],g[0]));
+// open chest
+for(let x=-18;x<=-16;x++)for(let y=3;y<=4;y++)for(let z=-22;z<=-21;z++)V(x,y,z,C.darkWood);
+V(-17,5,-22,C.darkWood);V(-17,5,-20,C.darkWood);V(-16,5,-22,C.wood2);
+V(-17,4,-21,C.gold);G(-17,4,-21,C.torch);
+// pirate skulls
+[[C.white,-12,3,-23],[C.white,-12,3,-21],[C.white,-11,3,-22],[C.white,-12,4,-22]].forEach(s=>V(s[1],s[2],s[3],s[0]));
+V(-12,4,-23,C.black);V(-11,4,-23,C.black);
+// wall torches
+[[-18,6,-19],[-10,6,-16],[-14,7,-24]].forEach(t=>{
+  V(t[0],t[1],t[2],C.wood2); G(t[0],t[1]+1,t[2],C.torch); G(t[0],t[1]+2,t[2],C.torch2);
+});
+
+// ---------- climbing path: beach -> fortress gate ----------
+{
+  const wp=[[-2,-3,6],[4,-8,10],[-2,-13,14],[3,-18,18],[-6,-22,22],[-12,-24,24]];
+  for(let i=0;i<wp.length-1;i++)for(let s=0;s<10;s++){
+    const t=s/10;
+    const x=wp[i][0]+(wp[i+1][0]-wp[i][0])*t, z=wp[i][1]+(wp[i+1][1]-wp[i][1])*t;
+    const y=Math.round(wp[i][2]+(wp[i+1][2]-wp[i][2])*t);
+    for(const ox of [0,1]){
+      const px=Math.round(x)+ox;
+      V(px,y,z,pick([C.rock1,C.rock3]));
+      for(let f=Math.round(getH(px,z));f<y;f++) V(px,f,z,C.rock2);
+    }
+  }
+}
+
+// ---------- clifftop fortress ----------
+{
+  const py=23;
+  for(let x=-21;x<=-3;x++)for(let z=-37;z<=-23;z++){        // courtyard floor
+    if(vox.has(K(x,py,z))) V(x,py,z, pick([C.rock1,C.rock3,C.grass2]));
+  }
+  for(let y=py+1;y<=py+5;y++)                              // walls
+    for(let x=-21;x<=-3;x++)for(const z of [-37,-23]) V(x,y,z,(x+z+y)%3?pick([C.rock1,C.rock3]):C.rock2);
+  for(let y=py+1;y<=py+5;y++)
+    for(let z=-37;z<=-23;z++)for(const x of [-21,-3]) V(x,y,z,pick([C.rock1,C.rock3]));
+  for(let x=-21;x<=-3;x+=2){ V(x,py+6,-37,C.rock3);V(x,py+6,-23,C.rock3); }  // battlements
+  for(let z=-37;z<=-23;z+=2){ V(-21,py+6,z,C.rock3);V(-3,py+6,z,C.rock3); }
+  for(let x=-13;x<=-11;x++)for(let y=py+1;y<=py+4;y++) vox.delete(K(x,y,-23)); // gate
+  V(-14,py+1,-23,C.darkWood);V(-10,py+1,-23,C.darkWood);V(-14,py+2,-23,C.darkWood);V(-10,py+2,-23,C.darkWood);
+  // corner towers
+  const tower=(tx,tz,ht,flag)=>{
+    for(let y=py+1;y<=py+ht;y++)for(let x=tx;x<tx+4;x++)for(let z=tz;z<tz+4;z++)
+      if(x===tx||x===tx+3||z===tz||z===tz+3) V(x,y,z,pick([C.rock2,C.rock1]));
+    for(let x=tx;x<tx+4;x++)for(let z=tz;z<tz+4;z++){
+      if(x===tx||x===tx+3||z===tz||z===tz+3) V(x,py+ht+1,z,C.rock3);
+    }
+    for(const c of [[tx,tz],[tx+3,tz],[tx,tz+3],[tx+3,tz+3]]) V(c[0],py+ht+2,c[1],C.rock3);
+    if((tx+tz)%2===0){ V(tx+1,py+ht+2,tz+1,C.wood2);V(tx+1,py+ht+3,tz+1,C.wood2);
+      for(let fx=1;fx<=4;fx++)for(let fy=0;fy<2;fy++)
+        FLAG(tx+1+fx,py+ht+3-fy,tz+1, fy===0?C.red:C.white, tx+1); }
+    for(const wy of [py+3,py+7]) if(wy<py+ht){ V(tx+1,wy,tz,C.goldDark); G(tx+1,wy,tz-1,C.gold); }
+  };
+  tower(-21,-37,11,false); tower(-6,-37,11,false); tower(-21,-26,13,false); tower(-6,-26,15,true);
+  // keep
+  for(let y=py+1;y<=py+13;y++)for(let x=-15;x<=-9;x++)for(let z=-34;z<=-28;z++)
+    if(x===-15||x===-9||z===-34||z===-28) V(x,y,z,pick([C.rock2,C.rock1,C.rock3]));
+  for(let x=-15;x<=-9;x++)for(let z=-34;z<=-28;z++) V(x,py+13,z,(x+z)%2?C.rock3:C.rock1);
+  for(let x=-15;x<=-9;x+=2){V(x,py+14,-34,C.rock3);V(x,py+14,-28,C.rock3);}
+  for(let z=-34;z<=-28;z+=2){V(-15,py+14,z,C.rock3);V(-9,py+14,z,C.rock3);}
+  V(-12,py+14,-31,C.wood2);V(-12,py+15,-31,C.wood2);V(-12,py+16,-31,C.wood2);
+  for(let fx=1;fx<=5;fx++)for(let fy=0;fy<3;fy++){
+    const cc=(fx<=2&&fy===1)?C.white:(fy===1&&fx>2?C.black:C.gold);
+    FLAG(-12+fx,py+16-fy,-31,cc,-12);
+  }
+  G(-12,py+9,-34,C.torch);G(-14,py+5,-28,C.torch);G(-10,py+5,-28,C.torch);
+  // wall cannons facing the bay
+  for(const cx of [-19,-17,-5]){
+    V(cx,py+6,-22,C.iron);V(cx,py+6,-21,C.iron);V(cx,py+5,-23,C.darkWood);
+  }
+  // courtyard clutter
+  for(const b of [[-20,-35],[-19,-35],[-8,-30],[-20,-29],[-6,-35]]){
+    V(b[0],py+1,b[1],C.wood1);V(b[0],py+2,b[1],C.wood3);V(b[0],py+3,b[1],C.wood1);
+  }
+  V(-9,py+1,-25,C.darkWood);V(-8,py+1,-25,C.darkWood);V(-9,py+1,-24,C.wood1);
+}
+
+// ---------- palm trees & vegetation ----------
+function palm(x,y,z,h,lx,lz){
+  let px=x,pz=z;
+  for(let i=0;i<h;i++){
+    V(Math.round(x+lx*i*0.28),y+i,Math.round(z+lz*i*0.28), i%2?C.wood1:C.wood2);
+    px=x+lx*i*0.28; pz=z+lz*i*0.28;
+  }
+  const tx=Math.round(px), tz=Math.round(pz), ty=y+h-1;
+  V(tx,ty,tz,C.coconut);V(tx+1,ty,tz,C.coconut);V(tx,ty,tz+1,C.coconut);
+  for(let f=0;f<7;f++){
+    const a=f/7*Math.PI*2+0.35, dx=Math.cos(a), dz=Math.sin(a);
+    for(let s=1;s<=5;s++){
+      const fx=tx+Math.round(dx*s*0.95), fz=tz+Math.round(dz*s*0.95);
+      const fy=ty+Math.round(1.7-s*0.6);
+      V(fx,fy,fz,[C.leaf1,C.leaf2,C.leaf3][f%3]);
+      if(s>=2&&s<=4) V(fx,fy-1<ty-4?fy:fy-1,fz,pick([C.leaf2,C.leaf1]));
+    }
+  }
+}
+let palms=0;
+for(let i=0;i<40&&palms<13;i++){
+  const a=i*0.62+0.2, rad=17+(i%6);
+  const x=Math.round(Math.cos(a)*rad), z=Math.round(18+Math.sin(a)*rad*0.95);
+  if(z>27||Math.abs(x)>30) continue;
+  const h=getH(x,z);
+  if(h>WATER&&h<WATER+4.5){
+    palm(x,Math.round(h)+1,z,6+(i%3), Math.cos(a)*0.5, Math.sin(a)*0.5); palms++;
+  }
+}
+palm(-17,24,-25,5,0.3,-0.4); palm(19,Math.round(getH(19,10))+1,10,7,0.5,0.3); // plateau + east beach
+// grass tufts & flowers
+for(let i=0;i<160;i++){
+  const x=(hash2(i,7)*2-1)*30|0, z=((hash2(i,13))*60-40)|0;
+  const h=Math.round(getH(x,z));
+  if(h>WATER+3&&h<15&&!vox.has(K(x,h+1,z))&&Math.random()<0.5)
+    V(x,h+1,z, Math.random()<0.15?pick([0xff5b5b,0xffd93b,0xff8ae2]):pick([C.grass3,C.grass2]));
+}
+// shoreline rocks
+for(let i=0;i<10;i++){
+  const a=i*0.75, x=Math.round(Math.cos(a)*(19+(i%4))), z=Math.round(18+Math.sin(a)*(19+(i%3)));
+  const h=Math.round(getH(x,z));
+  if(h>WATER-2&&h<WATER+3){
+    const s=1+(i%2);
+    for(let dx=0;dx<s+1;dx++)for(let dz=0;dz<s+1;dz++)
+      if(hash2(x+dx,z+dz)>0.3) V(x+dx,h+1,z+dz,pick([C.rock1,C.rock2,C.rock3]));
+  }
+}
+
+// ---------- wooden dock ----------
+{
+  const sx=19,sz=26,ex=5,ez=16;
+  for(let s=0;s<=1;s+=0.02){
+    const x=Math.round(sx+(ex-sx)*s), z=Math.round(sz+(ez-sz)*s);
+    const px=-(ez-sz), pz=(sx-ex), pl=Math.sqrt(px*px+pz*pz);
+    for(const w of [-0.8,0.8]) V(x+Math.round(px/pl*w),7,z+Math.round(pz/pl*w),(s*50|0)%3?C.plank:C.wood3);
+    if(Math.round(s*25)!==Math.round((s-0.02)*25))
+      for(let y=6;y>getH(x,z)-2;y--) V(x,y,z,C.darkWood);       // pilings
+  }
+  // dock details
+  V(ex,8,ez,C.darkWood);V(ex,9,ez,C.darkWood);G(ex,10,ez,C.torch);   // lantern post
+  V(ex+1,8,ez,C.wood1);V(ex+1,9,ez,C.wood3);V(ex+1,10,ez,C.wood1);   // barrels
+  V(ex-1,8,ez-1,C.wood1);V(ex-1,9,ez-1,C.wood3);
+  V(sx-2,8,sz+1,C.wood2);V(sx-2,9,sz+1,C.wood3);                     // crate
+  V(sx-2,8,sz+2,C.darkWood);
+  V(ex-1,7.9?7:7,ez+1,C.rope);V(ex,7,ez+2,C.rope);                   // coiled rope
+  // "X marks the spot" sign
+  V(sx-1,8,sz-1,C.darkWood);V(sx-1,9,sz-1,C.darkWood);
+  V(sx-2,10,sz-1,C.plank);V(sx-1,10,sz-1,C.plank);V(sx,10,sz-1,C.plank);
+  V(sx-1,10,sz,C.red);
+}
+
+// ---------- rowboat at the dock ----------
+{
+  const bx=11,bz=20;
+  for(let dz=-2;dz<=2;dz++){
+    const w=dz===2?1:(Math.abs(dz)===1?1:1);
+    V(bx-1,WATER,bz+dz,C.wood2);V(bx+1,WATER,bz+dz,C.wood2);
+    if(Math.abs(dz)<2){V(bx-1,WATER+1,bz+dz,C.wood3);V(bx+1,WATER+1,bz+dz,C.wood3);}
+  }
+  V(bx,WATER,bz-2,C.wood2);V(bx,WATER,bz+2,C.wood2);
+  V(bx,WATER,bz,C.plank);V(bx,WATER,bz-1,C.plank);
+}
+
+// ---------- shipwreck in the bay ----------
+{
+  const wx=10,wz=9;
+  for(let i=0;i<5;i++){
+    const z=wz+i*1.6, arc=Math.round(Math.sin(i/4*Math.PI)*1.5);
+    V(wx-2,WATER-1,z,C.darkWood);V(wx-2,WATER+arc-1,z,C.darkWood);
+    V(wx+1,WATER-1,z,C.darkWood);
+    if(i===2)V(wx+1,WATER,z,C.darkWood);
+  }
+  V(wx-1,WATER-1,wz+3,C.darkWood);V(wx,wz!==undefined?WATER-1:WATER-1,wz+4,C.darkWood);
+  V(wx-2,WATER+2,wz+6,C.darkWood);V(wx-2,WATER+1,wz+6,C.darkWood);   // broken mast stump
+  V(wx-1,WATER,wz+2,0x2f5d3a);V(wx,WATER,wz+4,0x2f5d3a);             // algae
+}
+
+// ---------- beach campfire & buried treasure ----------
+{
+  const cx=19,cz=21,cy=Math.round(getH(19,21))+1;
+  for(let d=0;d<6;d++){const a=d/6*Math.PI*2;
+    V(cx+Math.round(Math.cos(a)*1.6),cy,cz+Math.round(Math.sin(a)*1.6),pick([C.rock1,C.rock2]));}
+  V(cx-1,cy,cz,C.darkWood);V(cx,cy,cz,C.darkWood);V(cx+1,cy,cz,C.darkWood);
+  V(cx,cy,cz-1,C.darkWood);V(cx,cy,cz+1,C.darkWood);
+  G(cx,cy+1,cz,C.torch2);G(cx,cy+2,cz,C.torch);G(cx,cy+1,cz+0.5?cz:cz,C.torch2);
+  V(cx-2,cy,cz+2,C.wood2);V(cx-3,cy,cz+2,C.wood1);   // log bench
+  V(cx+2,cy,cz-2,C.wood1);V(cx+3,cy,cz-2,C.wood2);
+  // buried treasure with X
+  const tx=21,tz=15,ty=Math.round(getH(21,15))+1;
+  V(tx,ty,tz,C.red);V(tx+2,ty,tz,C.red);V(tx,ty,tz+2,C.red);V(tx+2,ty,tz+2,C.red);
+  V(tx+1,ty,tz+1,C.red);
+  for(let x=0;x<2;x++)for(let z=0;z<2;z++){V(tx+3+x,ty,tz+z,C.darkWood);if(z===0)V(tx+3+x,ty+1,tz+z,C.wood2);}
+  V(tx+3,ty+1,tz+2,C.gold);V(tx+4,ty,tz+2,C.gold);G(tx+3,ty+1,tz+2,C.gold);
+  V(tx+1,ty-0,tz+3,0xff8c42);V(tx+2,ty,tz+3,0xff8c42);  // starfish
+  V(tx-1,ty,tz+1,0xf7e7c0);                              // shell
+}
+
+// ---------- THE PIRATE GALLEON ----------
+{
+  const gx=-8,gz=10,L=13,y0=WATER;
+  const halfW=z=>{
+    const t=z/L; let w=Math.round(3.8*Math.sqrt(Math.max(0.08,1-t*t*0.9)));
+    if(z<=-11)w=Math.max(w,2); if(z>=L-1)w=Math.max(w,1);
+    return w;
+  };
+  for(let z=-L;z<=L;z++){
+    const w=halfW(z);
+    for(let x=-w;x<=w;x++){
+      if(Math.abs(x)<=w-1)V(gx+x,y0-2,z,C.darkWood);          // keel layer
+      V(gx+x,y0-1,z,C.hullRed);                                // below waterline
+      V(gx+x,y0,z,Math.abs(x)===w?C.hullRed:C.wood2);          // waterline
+      V(gx+x,y0+1,z,Math.abs(x)===w?C.gold:(Math.abs(x)===w-1?C.wood1:C.wood2)); // gold stripe
+      V(gx+x,y0+2,z,Math.abs(x)===w?C.wood1:C.plank);          // deck
+    }
+  }
+  for(let z=-L;z<=L;z++){const w=halfW(z);                      // gunwale rail
+    V(gx-w,y0+3,z,C.wood3);V(gx+w,y0+3,z,C.wood3);}
+  V(gx,y0+3,L+1,C.wood2);V(gx,y0+4,L+1,C.wood2);               // stem post
+  V(gx,y0+4,L+2,C.wood2);V(gx,y0+5,L+3,C.wood2);V(gx,y0+6,L+4,C.wood2); // bowsprit
+  V(gx,y0+6,L+5,C.red);V(gx,y0+7,L+5,C.red);                   // figurehead-ish pennant
+  // stern castle
+  for(let z=-L;z<=-10;z++){const w=halfW(z);
+    for(let x=-w;x<=w;x++){V(gx+x,y0+3,z,C.wood3);V(gx+x,y0+4,z,Math.abs(x)===w?C.wood3:C.plank);}
+    V(gx-w,y0+5,z,C.darkWood);V(gx+w,y0+5,z,C.darkWood);}
+  for(let x=-2;x<=2;x++)V(gx+x,y0+5,-L,C.wood3);
+  V(gx,y0+4,-L-1,C.gold);G(gx,y0+4,-L-1,C.gold);               // stern windows
+  V(gx,y0+6,-L-1,C.darkWood);G(gx,y0+7,-L-1,C.torch);          // stern lantern
+  // forecastle
+  for(let z=10;z<=12;z++){const w=halfW(z);for(let x=-w+1;x<=w-1;x++)V(gx+x,y0+3,z,C.plank);}
+  // cannons
+  for(const cz of [-5,-1,3,6]){const w=halfW(cz);
+    V(gx-w-1,y0+2,cz,C.iron);V(gx+w+1,y0+2,cz,C.iron);}
+  // anchor
+  const aw=halfW(7);
+  V(gx+aw+1,y0,7,C.iron);V(gx+aw+1,y0-1,7,C.iron);V(gx+aw+1,y0-2,7,C.iron);V(gx+aw+2,y0-2,7,C.iron);
+  // deck clutter
+  V(gx+1,y0+3,4,C.darkWood);V(gx+1,y0+4,4,C.darkWood);          // capstan
+  V(gx-2,y0+3,-7,C.wood1);V(gx-2,y0+4,-7,C.wood3);
+  V(gx+2,y0+3,-6,C.wood1);V(gx+2,y0+4,-6,C.wood3);V(gx+2,y0+3,-7,C.wood2);
+  V(gx-1,y0+3,8,C.rope);V(gx-1,y0+3,9,C.rope);V(gx,y0+3,9,C.rope);
+  V(gx-2,y0+3,2,C.darkWood);V(gx-2,y0+4,2,C.wood2);             // crate
+  // masts
+  const mast=(z,h)=>{for(let y=y0+3;y<=y0+3+h;y++)V(gx,y,z,(y-y0)%4===0?C.darkWood:C.wood2);};
+  mast(0,17); mast(7,11); mast(-8,9);
+  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)if(dx||dz)V(gx+dx,y0+17,dz,V0(gx+dx,dz)?C.plank:C.plank);
+  function V0(){return 0;}
+  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)if(dx||dz)V(gx+dx,y0+18,dz,C.darkWood); // crow's nest rail
+  // sails (with sag)
+  function sail(mz,yardY,halfS,rows){
+    for(let r=0;r<rows;r++){
+      const y=yardY-r;
+      for(let x=-halfS;x<=halfS;x++){
+        const sag=Math.round((1-(x/halfS)**2)*1.1);
+        const c=(hash2(x*3+mz,y)>0.8)?C.sailShade:C.sail;
+        V(gx+x,y,mz+1+sag,c);
+      }
+    }
+    for(let x=-halfS-1;x<=halfS+1;x++)V(gx+x,yardY,mz,C.darkWood); // yard arm
+  }
+  sail(0,y0+15,4,4); sail(0,y0+11,3,3);
+  sail(7,y0+13,3,4);
+  sail(-8,y0+11,2,3);
+  // jib sail
+  for(let s=0;s<=7;s++){
+    const y=Math.round(y0+14-(s/7)*7), z=Math.round(8+(s/7)*6);
+    V(gx,y,z,C.sail); if(s<5)V(gx,y+1,z,C.sailShade);
+  }
+  // skull & crossbones on main sail
+  for(const [dx,y] of [[0,y0+13],[1,y0+13],[-1,y0+13],[0,y0+14],[1,y0+14],[-1,y0+14]])
+    V(gx+dx,y,1+Math.round((1-(dx/4)**2)*1.1)+1,C.black);
+  V(gx-2,y0+12,3,C.black);V(gx+2,y0+12,3,C.black);
+  // flags (animated)
+  for(let fx=1;fx<=6;fx++)for(let fy=0;fy<3;fy++){
+    const skull=(fx===2&&fy===1)||(fx===3&&fy===1);
+    FLAG(gx+fx,y0+20-fy,0, skull?C.white:C.black, gx);
+  }
+  V(gx,y0+21,0,C.darkWood);
+}
+
+// ---------- WATER ----------
+const waterArr=[];
+{
+  const shallow=[0x53e0cf,0x46d6c8,0x5fe6d4], mid=[0x2fc0c4,0x27b0bd], deep=[0x1d93b8,0x1a86ad], abyss=[0x14709e,0x12688f];
+  for(let x=-R;x<=R;x++)for(let z=-R;z<=R;z++){
+    const h=getH(x,z);
+    if(h<WATER){
+      const d=WATER-h;
+      let c = d<=1.2?pick(shallow) : d<=3?pick(mid) : d<=5?pick(deep) : pick(abyss);
+      const nearLand = h>WATER-2.5 &&
+        (getH(x+1,z)>=WATER||getH(x-1,z)>=WATER||getH(x,z+1)>=WATER||getH(x,z-1)>=WATER);
+      if(nearLand&&vnoise(x*0.4,z*0.4)>0.35)c=0xd6fff7;   // foam
+      waterArr.push({x,y:WATER,z,c,ph:hash2(x,z)*6.28});
+    }
+  }
+}
+
+// ---------- build instanced meshes ----------
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x8ecdf0);
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0x8ecdf0,90,240);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.5,600);
+
+const boxGeo=new THREE.BoxGeometry(1,1,1);
+const tmpM=new THREE.Matrix4(), tmpC=new THREE.Color();
+
+function buildInstanced(list,mat,shadows){
+  const mesh=new THREE.InstancedMesh(boxGeo,mat,list.length);
+  list.forEach((v,i)=>{tmpM.makeTranslation(v.x,v.y,v.z);mesh.setMatrixAt(i,tmpM);mesh.setColorAt(i,tmpC.setHex(v.c));});
+  mesh.castShadow=!!shadows; mesh.receiveShadow=!!shadows;
+  mesh.instanceMatrix.needsUpdate=true;
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  scene.add(mesh); return mesh;
+}
+const mainList=[]; vox.forEach((c,k)=>{const p=k.split(',');mainList.push({x:+p[0],y:+p[1],z:+p[2],c});});
+buildInstanced(mainList,new THREE.MeshLambertMaterial(),true);
+buildInstanced(glow,new THREE.MeshBasicMaterial(),false);
+
+// water (animated)
+const waterMesh=new THREE.InstancedMesh(boxGeo,new THREE.MeshLambertMaterial({transparent:true,opacity:0.8}),waterArr.length);
+waterArr.forEach((v,i)=>{tmpM.makeTranslation(v.x,v.y,v.z);waterMesh.setMatrixAt(i,tmpM);waterMesh.setColorAt(i,tmpC.setHex(v.c));});
+waterMesh.receiveShadow=true; scene.add(waterMesh);
+
+// flags (animated)
+const flagMesh=new THREE.InstancedMesh(boxGeo,new THREE.MeshLambertMaterial({side:THREE.DoubleSide}),flags.length);
+flags.forEach((v,i)=>flagMesh.setColorAt(i,tmpC.setHex(v.c)));
+scene.add(flagMesh);
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0xbfe3ff,0xd8c08a,0.75));
+const sun=new THREE.DirectionalLight(0xfff2d0,1.05);
+sun.position.set(70,95,40); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80,near:10,far:250});
+scene.add(sun);
+const fireLight=new THREE.PointLight(0xff7733,1.3,26); fireLight.position.set(19,getH(19,21)+7,21); scene.add(fireLight);
+const caveLight=new THREE.PointLight(0xffaa44,1.1,22); caveLight.position.set(-14,7,-19); scene.add(caveLight);
+// sun disc
+const sunDisc=new THREE.Mesh(new THREE.SphereGeometry(9,16,16),new THREE.MeshBasicMaterial({color:0xfff6c0,fog:false}));
+sunDisc.position.set(160,190,90); scene.add(sunDisc);
+
+// ---------- clouds ----------
+const clouds=[];
+const cloudMat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:0.92});
+for(let i=0;i<7;i++){
+  const g=new THREE.Group();
+  const n=3+(hash2(i,3)*4|0);
+  for(let j=0;j<n;j++){
+    const m=new THREE.Mesh(boxGeo,cloudMat);
+    m.scale.set(4+hash2(i,j)*6,1.6+hash2(i,j+9),3+hash2(i,j+4)*4);
+    m.position.set((hash2(i,j+2)-0.5)*10,(hash2(i,j+6)-0.5)*2,(hash2(i,j+8)-0.5)*6);
+    m.castShadow=true; g.add(m);
+  }
+  g.position.set((hash2(i,20)-0.5)*220,55+hash2(i,21)*22,(hash2(i,22)-0.5)*200);
+  scene.add(g); clouds.push({g,speed:0.5+hash2(i,23)*0.8});
+}
+
+// ---------- seagulls ----------
+const gulls=[];
+const gullMat=new THREE.MeshLambertMaterial({color:0xffffff});
+for(let i=0;i<5;i++){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(boxGeo,gullMat); body.scale.set(0.35,0.25,0.9); g.add(body);
+  const wl=new THREE.Mesh(boxGeo,gullMat), wr=new THREE.Mesh(boxGeo,gullMat);
+  wl.scale.set(1.1,0.12,0.4); wr.scale.set(1.1,0.12,0.4);
+  wl.position.set(-0.7,0,0); wr.position.set(0.7,0,0);
+  const pivL=new THREE.Group(),pivR=new THREE.Group();
+  pivL.add(wl);pivR.add(wr);wl.position.set(-0.55,0,0);wr.position.set(0.55,0,0);
+  g.add(pivL,pivR); scene.add(g);
+  gulls.push({g,pivL,pivR,r:16+hash2(i,31)*14,h:20+hash2(i,32)*10,sp:0.25+hash2(i,33)*0.2,ph:hash2(i,34)*6.28});
+}
+
+// ---------- camera controls ----------
+let theta=0.65,phi=1.08,rad=95, tTheta=theta,tPhi=phi,tRad=rad;
+let down=false,lx=0,ly=0,lastI=0;
+const cv=renderer.domElement;
+cv.addEventListener('pointerdown',e=>{down=true;lx=e.clientX;ly=e.clientY;lastI=performance.now();});
+addEventListener('pointermove',e=>{ if(!down)return;
+  tTheta-=(e.clientX-lx)*0.005; tPhi=Math.min(1.45,Math.max(0.22,tPhi-(e.clientY-ly)*0.004));
+  lx=e.clientX;ly=e.clientY;lastI=performance.now();});
+addEventListener('pointerup',()=>down=false);
+cv.addEventListener('wheel',e=>{tRad=Math.min(200,Math.max(28,tRad*(1+e.deltaY*0.001)));lastI=performance.now();},{passive:true});
+
+// ---------- animate ----------
+const target=new THREE.Vector3(0,7,4);
+function animate(){
+  requestAnimationFrame(animate);
+  const t=performance.now()*0.001;
+  if(performance.now()-lastI>4000) tTheta+=0.0012;
+  theta+=(tTheta-theta)*0.08; phi+=(tPhi-phi)*0.08; rad+=(tRad-rad)*0.08;
+  camera.position.set(
+    target.x+rad*Math.sin(phi)*Math.sin(theta),
+    target.y+rad*Math.cos(phi),
+    target.z+rad*Math.sin(phi)*Math.cos(theta));
+  camera.lookAt(target);
+  // water waves
+  for(let i=0;i<waterArr.length;i++){
+    const w=waterArr[i];
+    const y=WATER+Math.sin(t*1.6+w.x*0.35+w.z*0.25+w.ph)*0.26+Math.sin(t*2.4+w.x*0.13-w.z*0.3)*0.16;
+    tmpM.makeTranslation(w.x,y,w.z); waterMesh.setMatrixAt(i,tmpM);
+  }
+  waterMesh.instanceMatrix.needsUpdate=true;
+  // flag flutter
+  for(let i=0;i<flags.length;i++){
+    const f=flags[i], d=Math.abs(f.x-f.ax), k=Math.min(1,d/5);
+    const y=f.y+Math.sin(t*6+f.x*0.9+f.z*1.3)*0.2*k;
+    const z=f.z+Math.sin(t*5+f.x*1.1)*0.55*k;
+    tmpM.makeTranslation(f.x+Math.sin(t*4+f.x)*0.08*k,y,z);
+    flagMesh.setMatrixAt(i,tmpM);
+  }
+  flagMesh.instanceMatrix.needsUpdate=true;
+  // clouds drift
+  for(const c of clouds){ c.g.position.x+=c.speed*0.03; if(c.g.position.x>130)c.g.position.x=-130; }
+  // gulls
+  for(const g of gulls){
+    const a=t*g.sp+g.ph;
+    g.g.position.set(Math.cos(a)*g.r, g.h+Math.sin(t*1.3+g.ph)*1.5, 10+Math.sin(a)*g.r);
+    g.g.rotation.y=-a;
+    const flap=Math.sin(t*9+g.ph)*0.6;
+    g.pivL.rotation.z=-flap; g.pivR.rotation.z=flap;
+  }
+  // flickering lights
+  fireLight.intensity=1.2+Math.sin(t*13)*0.3+Math.sin(t*29)*0.15;
+  caveLight.intensity=1.0+Math.sin(t*11+2)*0.25+Math.sin(t*23)*0.12;
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+document.getElementById('stats').textContent=
+  `⬛ ${mainList.length.toLocaleString()} terrain & prop voxels • 💧 ${waterArr.length.toLocaleString()} animated water voxels • 🚩 ${flags.length} flag voxels`;
+</script>
+</body>
+</html>

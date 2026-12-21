@@ -2,164 +2,139 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voxel Worlds — 8-World Voxel Art Benchmark on DGX Spark</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voxel Worlds — 8-World Voxel Art Benchmark across local models</title>
 <style>
-  :root { --bg:#0e1116; --card:#161b22; --line:#26303d; --txt:#e6edf3; --sub:#8b98a5; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; }
-  header { padding:56px 24px 32px; max-width:1160px; margin:0 auto; }
-  h1 { font-size:2.2rem; margin:0 0 8px; letter-spacing:-.02em; }
-  h2 { font-size:1.4rem; margin:48px 0 6px; }
-  .lede { color:var(--sub); max-width:820px; margin:0; }
-  .lede a { color:var(--accent); }
-  main { max-width:1160px; margin:0 auto; padding:0 24px 64px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; margin-top:20px; }
-  .card { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; text-decoration:none; color:inherit; transition:transform .15s, border-color .15s; }
-  .card:hover { transform:translateY(-2px); border-color:var(--accent); }
-  .thumb { aspect-ratio:16/10; background:#0a0d11; overflow:hidden; }
-  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
-  .thumb.missing { display:grid; place-items:center; color:var(--sub); font-size:.85rem; padding:16px; text-align:center; }
-  .body { padding:14px 16px 16px; }
-  .body h3 { margin:0; font-size:1.05rem; }
-  .sub { margin:2px 0 0; color:var(--sub); font-size:.88rem; font-style:italic; }
-  .stats { margin:8px 0 0; color:var(--sub); font-size:.82rem; }
-  .effort { font-size:.7rem; text-transform:uppercase; letter-spacing:.06em; border:1px solid var(--line); border-radius:999px; padding:2px 8px; margin-left:6px; vertical-align:middle; }
-  .tag { font-size:.76rem; border-radius:999px; padding:2px 8px; border:1px solid var(--line); }
-  .tag.ok { color:var(--ok); border-color:var(--ok); }
-  .tag.bad { color:var(--bad); border-color:var(--bad); }
-  table { border-collapse:collapse; width:100%; margin-top:16px; font-size:.9rem; }
-  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
-  th { color:var(--sub); font-weight:600; }
-  td.num { text-align:right; font-variant-numeric:tabular-nums; }
-  footer { max-width:1160px; margin:0 auto; padding:24px; color:var(--sub); font-size:.82rem; }
-  code { background:#161b22; padding:1px 5px; border-radius:4px; }
+  :root{--bg:#0b0d12;--card:#12161f;--line:#232a38;--txt:#e6edf3;--sub:#8b98a5;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+  header{max-width:1240px;margin:0 auto;padding:44px 24px 12px}
+  h1{font-size:2rem;margin:0 0 6px;letter-spacing:-.02em}
+  .lede{color:var(--sub);max-width:900px;margin:0}
+  .lede a{color:var(--accent)}
+  main{max-width:1240px;margin:0 auto;padding:0 24px 64px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:14px 0 18px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
+  .bar label{display:flex;gap:6px;align-items:center;color:var(--sub);font-size:.85rem}
+  select,input[type=search]{background:#11141c;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:inherit;font-size:.85rem}
+  input[type=search]{min-width:170px}
+  .chk{display:flex;gap:6px;align-items:center;color:var(--sub);font-size:.85rem;cursor:pointer}
+  .count{color:var(--sub);font-size:.82rem;margin-left:auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px;margin-top:20px}
+  .card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;text-decoration:none;color:inherit;transition:transform .15s,border-color .15s}
+  .card:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .thumb{aspect-ratio:16/10;background:#070a0f;overflow:hidden}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .nothumb{aspect-ratio:16/10;display:grid;place-items:center;padding:16px;text-align:center;color:var(--bad);background:#160f10;font:12px ui-monospace,monospace}
+  .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .body h3{margin:0;font-size:1rem;font-weight:600}
+  .badges{display:flex;flex-wrap:wrap;gap:6px}
+  .b{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--line);border-radius:999px;padding:2px 7px;color:var(--sub)}
+  .b.loop{color:#c297ff;border-color:#5b3e99}
+  .b.stock{color:#8fd6ff;border-color:#2b5876}
+  .b.ok{color:var(--ok);border-color:var(--ok)}
+  .b.rep{color:var(--warn);border-color:var(--warn)}
+  .b.bad{color:var(--bad);border-color:var(--bad)}
+  .meta{margin:0;color:var(--sub);font-size:.8rem;font-variant-numeric:tabular-nums}
+  .host{color:var(--sub);font-size:.78rem}
+  .open{color:var(--accent);font-size:.8rem;margin-top:auto;padding-top:4px}
+  .fixbox{border-left:2px solid var(--warn);padding:4px 8px;color:#e3c77d;font-size:.76rem;background:#15130d;border-radius:4px}
+  .fixbox.bad{border-color:var(--bad);color:#e08a8a;background:#1a1010}
+  footer{max-width:1240px;margin:0 auto;padding:24px;color:var(--sub);font-size:.8rem}
+  footer a{color:var(--accent)}
+  .empty{grid-column:1/-1;padding:40px;text-align:center;color:var(--sub)}
+  @media (prefers-color-scheme:light){:root{--bg:#f7f8fa;--card:#fff;--line:#d8dee6;--txt:#1a1f27;--sub:#586374} input[type=search],select{background:#fff}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Voxel Worlds on DGX Spark</h1>
-  <p class="lede">Outputs from the <a href="https://github.com/ivanfioravanti/8-world-voxel-benchmark">8-World Voxel Art Benchmark</a>: self-contained Three.js worlds generated by <strong>DeepSeek-V4.1-Flash-1214</strong> (all 8 worlds) and <strong>Muse-Glimmer-1.5-30B NVFP4</strong> on one NVIDIA DGX Spark (pirate-cove and alpine-village, medium &amp; xhigh reasoning effort). Click any card to open the live world.</p>
+  <h1>Voxel Worlds — 8-World Voxel Art Benchmark</h1>
+  <p class="lede">Self-contained Three.js voxel worlds produced by local models from the
+  <a href="https://github.com/ivanfioravanti/8-world-voxel-benchmark">8-World Voxel Art Benchmark</a> prompts:
+  <strong>standard vs looped</strong> runs across DeepSeek-V4.1-Flash-1214, Muse-Glimmer-1.5, Qwen4 35B-A3B,
+  Qwen3.8-Flash-Next and Inkling 2 Mini on DGX Spark and Mac hardware. Click any card to open the live world.</p>
 </header>
 <main>
-  <h2>DeepSeek-V4.1-Flash-1214 — all 8 worlds</h2>
-  <p class="lede">620,819 rendered voxels across 8 worlds · 200,210 output tokens · 0 console errors.</p>
-  <div class="grid">
-      <a class="card" href="deepseek-v4.1-flash-1214/medieval-castle/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/medieval-castle/hero.png" alt="Medieval Castle" loading="lazy"></div>
-        <div class="body">
-          <h3>Medieval Castle</h3>
-          <p class="sub">Ealdor Keep</p>
-          <p class="stats">75,028 voxels · 23,937 tokens · 7 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/mediterranean-harbor/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/mediterranean-harbor/hero.png" alt="Mediterranean Harbor" loading="lazy"></div>
-        <div class="body">
-          <h3>Mediterranean Harbor</h3>
-          <p class="sub">Porto Sereno</p>
-          <p class="stats">60,621 voxels · 24,469 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/floating-sky-island/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/floating-sky-island/hero.png" alt="Floating Sky Island" loading="lazy"></div>
-        <div class="body">
-          <h3>Floating Sky Island</h3>
-          <p class="sub">Aetherfall</p>
-          <p class="stats">23,975 voxels · 24,560 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/pirate-cove/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/pirate-cove/hero.png" alt="Pirate Cove" loading="lazy"></div>
-        <div class="body">
-          <h3>Pirate Cove</h3>
-          <p class="sub">The Cove</p>
-          <p class="stats">55,397 voxels · 35,578 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/jungle-temple/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/jungle-temple/hero.png" alt="Jungle Temple" loading="lazy"></div>
-        <div class="body">
-          <h3>Jungle Temple</h3>
-          <p class="sub">Temple of the Ember Sun</p>
-          <p class="stats">89,704 voxels · 23,610 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/treehouse-village/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/treehouse-village/hero.png" alt="Treehouse Village" loading="lazy"></div>
-        <div class="body">
-          <h3>Treehouse Village</h3>
-          <p class="sub">Lanternwood</p>
-          <p class="stats">98,680 voxels · 24,011 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/cyberpunk-alley/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/cyberpunk-alley/hero.png" alt="Cyberpunk Alley" loading="lazy"></div>
-        <div class="body">
-          <h3>Cyberpunk Alley</h3>
-          <p class="sub">Neon Rain</p>
-          <p class="stats">94,070 voxels · 20,210 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
-      <a class="card" href="deepseek-v4.1-flash-1214/alpine-village/index.html">
-        <div class="thumb"><img src="deepseek-v4.1-flash-1214/alpine-village/hero.png" alt="Alpine Village" loading="lazy"></div>
-        <div class="body">
-          <h3>Alpine Village</h3>
-          <p class="sub">Winterdusk</p>
-          <p class="stats">123,344 voxels · 23,835 tokens · 6 views · 4 times of day</p>
-        </div>
-      </a>
+  <div class="bar">
+    <label>model <select id="fm"><option value="">all</option></select></label>
+    <label>world <select id="fw"><option value="">all</option></select></label>
+    <label>mode <select id="fmode"><option value="">all</option><option value="standard">standard</option><option value="looped">looped</option></select></label>
+    <label>status <select id="fs"><option value="valid">working + repaired</option><option value="working">working only</option><option value="repaired">repaired only</option><option value="broken">broken only</option><option value="">all runs (incl. broken)</option></select></label>
+    <label>search <input type="search" id="fq" placeholder="arm, world, host…"></label>
+    <label>sort <select id="sort"><option value="model">model</option><option value="tokens-desc">tokens ↓</option><option value="tokens-asc">tokens ↑</option><option value="world">world</option></select></label>
+    <span class="count" id="count"></span>
   </div>
-
-  <h2>Muse-Glimmer-1.5-30B NVFP4 + DFlash-2 — two worlds, two efforts</h2>
-  <p class="lede">Served on one DGX Spark (gx10-3) with 8 parallel streams, 320k-token context. Medium effort = 65,536 output / 24,576 thinking budget; xhigh = 65,536 output / 24,576 thinking budget.</p>
-  <div class="grid">
-      <a class="card" href="muse-glimmer-1.5/medium/pirate-cove/index.html">
-        <div class="thumb"><img src="muse-glimmer-1.5/medium/pirate-cove/preview.png" alt="Tropical Pirate Cove" loading="lazy"></div>
-        <div class="body">
-          <h3>Tropical Pirate Cove <span class="effort">medium</span></h3>
-          <p class="stats">9,371 tokens · 148 s · 19,904 bytes · 900 colours</p>
-          <p><span class="tag ok">loads, 0 errors</span></p>
-        </div>
-      </a>
-      <a class="card" href="muse-glimmer-1.5/medium/alpine-village/index.html">
-        <div class="thumb missing"><span>no render — page crash in Chromium</span></div>
-        <div class="body">
-          <h3>Alpine Village <span class="effort">medium</span></h3>
-          <p class="stats">7,978 tokens · 132 s · 17,890 bytes</p>
-          <p><span class="tag bad">page crash in Chromium</span></p>
-        </div>
-      </a>
-      <a class="card" href="muse-glimmer-1.5/xhigh/pirate-cove/index.html">
-        <div class="thumb"><img src="muse-glimmer-1.5/xhigh/pirate-cove/preview.png" alt="Tropical Pirate Cove" loading="lazy"></div>
-        <div class="body">
-          <h3>Tropical Pirate Cove <span class="effort">xhigh</span></h3>
-          <p class="stats">43,336 tokens · 807 s · 34,065 bytes · 949 colours</p>
-          <p><span class="tag ok">loads, 0 errors</span></p>
-        </div>
-      </a>
-      <a class="card" href="muse-glimmer-1.5/xhigh/alpine-village/index.html">
-        <div class="thumb"><img src="muse-glimmer-1.5/xhigh/alpine-village/preview.png" alt="Alpine Village" loading="lazy"></div>
-        <div class="body">
-          <h3>Alpine Village <span class="effort">xhigh</span></h3>
-          <p class="stats">40,516 tokens · 802 s · 41,095 bytes · 610 colours</p>
-          <p><span class="tag ok">loads, 0 errors</span></p>
-        </div>
-      </a>
-  </div>
-
-  <h2>Glimmer run table</h2>
-  <table>
-    <tr><th>Effort</th><th>World</th><th class="num">Output tokens</th><th class="num">Wall (s)</th><th class="num">HTML bytes</th><th class="num">Colours</th><th>Chromium check</th></tr>
-    <tr><td>medium</td><td>pirate-cove</td><td class="num">9,371</td><td class="num">148.5</td><td class="num">19,904</td><td class="num">900</td><td>loads, 0 errors</td></tr>
-    <tr><td>medium</td><td>alpine-village</td><td class="num">7,978</td><td class="num">132.2</td><td class="num">17,890</td><td class="num">—</td><td>page crash in Chromium</td></tr>
-    <tr><td>xhigh</td><td>pirate-cove</td><td class="num">43,336</td><td class="num">807.3</td><td class="num">34,065</td><td class="num">949</td><td>loads, 0 errors</td></tr>
-    <tr><td>xhigh</td><td>alpine-village</td><td class="num">40,516</td><td class="num">802.5</td><td class="num">41,095</td><td class="num">610</td><td>loads, 0 errors</td></tr>
-  </table>
+  <div class="grid" id="grid"></div>
 </main>
 <footer>
-  Generated with Andre Machon's Hermes Agent on NVIDIA DGX Spark hardware. Benchmarked against
-  <code>ivanfioravanti/8-world-voxel-benchmark</code> prompts (unmodified, in each world folder). MIT licensed.
+  Generated with Hermes Agent · verified in Playwright Chromium · MIT license (prompts belong to the upstream benchmark).
+  Results data: <a href="data/results.json">data/results.json</a>.
 </footer>
+<script>
+const DATA = [{"id": "ds/medieval-castle", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "Medieval Castle", "status": "working", "fix": "", "note": "0 console errors", "tokens": 23937, "reasoning": null, "wall_s": null, "html_bytes": 96522, "colours": null, "voxels": 75028, "href": "deepseek-v4.1-flash-1214/medieval-castle/index.html", "thumb": "deepseek-v4.1-flash-1214/medieval-castle/hero.png"}, {"id": "ds/mediterranean-harbor", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "mediterranean-harbor", "world_title": "Mediterranean Harbor", "title": "Mediterranean Harbor", "status": "working", "fix": "", "note": "0 console errors", "tokens": 24469, "reasoning": null, "wall_s": null, "html_bytes": 97875, "colours": null, "voxels": 60621, "href": "deepseek-v4.1-flash-1214/mediterranean-harbor/index.html", "thumb": "deepseek-v4.1-flash-1214/mediterranean-harbor/hero.png"}, {"id": "ds/floating-sky-island", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "floating-sky-island", "world_title": "Floating Sky Island", "title": "Floating Sky Island", "status": "working", "fix": "", "note": "0 console errors", "tokens": 24560, "reasoning": null, "wall_s": null, "html_bytes": 104649, "colours": null, "voxels": 23975, "href": "deepseek-v4.1-flash-1214/floating-sky-island/index.html", "thumb": "deepseek-v4.1-flash-1214/floating-sky-island/hero.png"}, {"id": "ds/pirate-cove", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "Pirate Cove", "status": "working", "fix": "", "note": "0 console errors", "tokens": 35578, "reasoning": null, "wall_s": null, "html_bytes": 142313, "colours": null, "voxels": 55397, "href": "deepseek-v4.1-flash-1214/pirate-cove/index.html", "thumb": "deepseek-v4.1-flash-1214/pirate-cove/hero.png"}, {"id": "ds/jungle-temple", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "jungle-temple", "world_title": "Jungle Temple", "title": "Jungle Temple", "status": "working", "fix": "", "note": "0 console errors", "tokens": 23610, "reasoning": null, "wall_s": null, "html_bytes": 94434, "colours": null, "voxels": 89704, "href": "deepseek-v4.1-flash-1214/jungle-temple/index.html", "thumb": "deepseek-v4.1-flash-1214/jungle-temple/hero.png"}, {"id": "ds/treehouse-village", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "treehouse-village", "world_title": "Treehouse Village", "title": "Treehouse Village", "status": "working", "fix": "", "note": "0 console errors", "tokens": 24011, "reasoning": null, "wall_s": null, "html_bytes": 96383, "colours": null, "voxels": 98680, "href": "deepseek-v4.1-flash-1214/treehouse-village/index.html", "thumb": "deepseek-v4.1-flash-1214/treehouse-village/hero.png"}, {"id": "ds/cyberpunk-alley", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "cyberpunk-alley", "world_title": "Cyberpunk Alley", "title": "Cyberpunk Alley", "status": "working", "fix": "", "note": "0 console errors", "tokens": 20210, "reasoning": null, "wall_s": null, "html_bytes": 80841, "colours": null, "voxels": 94070, "href": "deepseek-v4.1-flash-1214/cyberpunk-alley/index.html", "thumb": "deepseek-v4.1-flash-1214/cyberpunk-alley/hero.png"}, {"id": "ds/alpine-village", "model": "DeepSeek-V4.1-Flash-1214", "family": "deepseek", "host": "2x DGX Spark (TensorFold, 256k ctx)", "mode": "standard", "arm": "dsv41", "world": "alpine-village", "world_title": "Alpine Village", "title": "Alpine Village", "status": "working", "fix": "", "note": "0 console errors", "tokens": 23835, "reasoning": null, "wall_s": null, "html_bytes": 95346, "colours": null, "voxels": 123344, "href": "deepseek-v4.1-flash-1214/alpine-village/index.html", "thumb": "deepseek-v4.1-flash-1214/alpine-village/hero.png"}, {"id": "gl/medium/pirate-cove", "model": "Muse-Glimmer-1.5-30B NVFP4", "family": "glimmer", "host": "1x DGX Spark (8 streams, 320k ctx)", "mode": "standard", "arm": "glimmer_medium", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "Pirate Cove (medium effort)", "status": "working", "fix": "", "note": "0 console errors", "tokens": 9371, "reasoning": null, "wall_s": 148.5, "html_bytes": 19965, "colours": 900, "voxels": null, "href": "muse-glimmer-1.5/medium/pirate-cove/index.html", "thumb": "muse-glimmer-1.5/medium/pirate-cove/preview.png"}, {"id": "gl/medium/alpine-village", "model": "Muse-Glimmer-1.5-30B NVFP4", "family": "glimmer", "host": "1x DGX Spark (8 streams, 320k ctx)", "mode": "standard", "arm": "glimmer_medium", "world": "alpine-village", "world_title": "Alpine Village", "title": "Alpine Village (medium effort)", "status": "repaired", "fix": "crashed Chromium (V8 OOM). pine() called box(x,h+1,z,1,2*s,C.trunkDark) without the depth argument, so the colour integer (4,857,365) was used as the z-loop bound and the page allocated voxels forever. Added depth=1; also pulled the camera back from inside the trees to (38,30,50).", "note": "0 console errors", "tokens": 7978, "reasoning": null, "wall_s": 132.2, "html_bytes": 17891, "colours": 621, "voxels": null, "href": "muse-glimmer-1.5/medium/alpine-village/index.html", "thumb": "muse-glimmer-1.5/medium/alpine-village/preview.png"}, {"id": "gl/xhigh/pirate-cove", "model": "Muse-Glimmer-1.5-30B NVFP4", "family": "glimmer", "host": "1x DGX Spark (8 streams, 320k ctx)", "mode": "standard", "arm": "glimmer_xhigh", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "Pirate Cove (xhigh effort)", "status": "working", "fix": "", "note": "0 console errors", "tokens": 43336, "reasoning": null, "wall_s": 807.3, "html_bytes": 34173, "colours": 949, "voxels": null, "href": "muse-glimmer-1.5/xhigh/pirate-cove/index.html", "thumb": "muse-glimmer-1.5/xhigh/pirate-cove/preview.png"}, {"id": "gl/xhigh/alpine-village", "model": "Muse-Glimmer-1.5-30B NVFP4", "family": "glimmer", "host": "1x DGX Spark (8 streams, 320k ctx)", "mode": "standard", "arm": "glimmer_xhigh", "world": "alpine-village", "world_title": "Alpine Village", "title": "Alpine Village (xhigh effort)", "status": "working", "fix": "", "note": "0 console errors", "tokens": 40516, "reasoning": null, "wall_s": 802.5, "html_bytes": 41160, "colours": 610, "voxels": null, "href": "muse-glimmer-1.5/xhigh/alpine-village/index.html", "thumb": "muse-glimmer-1.5/xhigh/alpine-village/preview.png"}, {"id": "inkling_high/medieval-castle", "model": "Inkling 2 Mini", "family": "inkling", "host": "Mac (mtplx)", "mode": "standard", "arm": "inkling_high", "effort": "high", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "inkling_high / medieval-castle", "status": "working", "fix": "", "note": "0 console errors", "tokens": 65333, "reasoning": 55017, "wall_s": 1518.7, "html_bytes": 19391, "colours": 685, "voxels": null, "href": "inkling-2-mini/inkling_high/medieval-castle/index.html", "thumb": "inkling-2-mini/inkling_high/medieval-castle/shot.png"}, {"id": "inkling_high/pirate-cove", "model": "Inkling 2 Mini", "family": "inkling", "host": "Mac (mtplx)", "mode": "standard", "arm": "inkling_high", "effort": "high", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "inkling_high / pirate-cove", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 61364, "wall_s": 1603.9, "html_bytes": 9145, "colours": 0, "voxels": null, "href": "inkling-2-mini/inkling_high/pirate-cove/index.html", "thumb": "inkling-2-mini/inkling_high/pirate-cove/shot.png"}, {"id": "inkling_xhigh/medieval-castle", "model": "Inkling 2 Mini", "family": "inkling", "host": "Mac (mtplx)", "mode": "standard", "arm": "inkling_xhigh", "effort": "xhigh", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "inkling_xhigh / medieval-castle", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 57845, "wall_s": 1681.1, "html_bytes": 16433, "colours": 0, "voxels": null, "href": "inkling-2-mini/inkling_xhigh/medieval-castle/index.html", "thumb": "inkling-2-mini/inkling_xhigh/medieval-castle/shot.png"}, {"id": "inkling_xhigh/pirate-cove", "model": "Inkling 2 Mini", "family": "inkling", "host": "Mac (mtplx)", "mode": "standard", "arm": "inkling_xhigh", "effort": "xhigh", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "inkling_xhigh / pirate-cove", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 60407, "wall_s": 1633.8, "html_bytes": 10875, "colours": 0, "voxels": null, "href": "inkling-2-mini/inkling_xhigh/pirate-cove/index.html", "thumb": "inkling-2-mini/inkling_xhigh/pirate-cove/shot.png"}, {"id": "loop_t3_med/medieval-castle", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "loop_t3_med", "effort": "medium", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "loop_t3_med / medieval-castle", "status": "working", "fix": "", "note": "0 console errors", "tokens": 35430, "reasoning": 26488, "wall_s": 903.3, "html_bytes": 20029, "colours": 1179, "voxels": null, "href": "qwen4-35b-a3b/loop_t3_med/medieval-castle/index.html", "thumb": "qwen4-35b-a3b/loop_t3_med/medieval-castle/shot.png"}, {"id": "loop_t3_med/pirate-cove", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "loop_t3_med", "effort": "medium", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "loop_t3_med / pirate-cove", "status": "working", "fix": "", "note": "0 console errors", "tokens": 34456, "reasoning": 22558, "wall_s": 899.2, "html_bytes": 25611, "colours": 1097, "voxels": null, "href": "qwen4-35b-a3b/loop_t3_med/pirate-cove/index.html", "thumb": "qwen4-35b-a3b/loop_t3_med/pirate-cove/shot.png"}, {"id": "spark_loop4/medieval-castle", "model": "Qwen3.8-Flash-Next", "family": "qwen38", "host": "2x DGX Spark (TensorFold)", "mode": "looped", "arm": "spark_loop4", "effort": "default", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "spark_loop4 / medieval-castle", "status": "broken", "fix": "ReferenceError: y is not defined\n    at buildWard (file:///Users/andremachon/.hermes/shared/qwen4-loop-test/vo", "note": "", "tokens": 62326, "reasoning": 30324, "wall_s": 2368.4, "html_bytes": 81001, "colours": 29, "voxels": null, "href": "qwen3.8-flash-next/spark_loop4/medieval-castle/index.html", "thumb": "qwen3.8-flash-next/spark_loop4/medieval-castle/shot.png"}, {"id": "spark_loop4/pirate-cove", "model": "Qwen3.8-Flash-Next", "family": "qwen38", "host": "2x DGX Spark (TensorFold)", "mode": "looped", "arm": "spark_loop4", "effort": "default", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "spark_loop4 / pirate-cove", "status": "working", "fix": "", "note": "0 console errors", "tokens": 59622, "reasoning": 42167, "wall_s": 2276.4, "html_bytes": 45557, "colours": 113, "voxels": null, "href": "qwen3.8-flash-next/spark_loop4/pirate-cove/index.html", "thumb": "qwen3.8-flash-next/spark_loop4/pirate-cove/shot.png"}, {"id": "spark_stock/medieval-castle", "model": "Qwen3.8-Flash-Next", "family": "qwen38", "host": "2x DGX Spark (TensorFold)", "mode": "standard", "arm": "spark_stock", "effort": "default", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "spark_stock / medieval-castle", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 29021, "wall_s": 1258.4, "html_bytes": 82392, "colours": 0, "voxels": null, "href": "qwen3.8-flash-next/spark_stock/medieval-castle/index.html", "thumb": "qwen3.8-flash-next/spark_stock/medieval-castle/shot.png"}, {"id": "spark_stock/pirate-cove", "model": "Qwen3.8-Flash-Next", "family": "qwen38", "host": "2x DGX Spark (TensorFold)", "mode": "standard", "arm": "spark_stock", "effort": "default", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "spark_stock / pirate-cove", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 35652, "wall_s": 1319.2, "html_bytes": 66186, "colours": 0, "voxels": null, "href": "qwen3.8-flash-next/spark_stock/pirate-cove/index.html", "thumb": "qwen3.8-flash-next/spark_stock/pirate-cove/shot.png"}, {"id": "stock_t1_med/medieval-castle", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "stock_t1_med", "effort": "medium", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "stock_t1_med / medieval-castle", "status": "broken", "fix": "ReferenceError: i is not defined\n    at pennant (file:///Users/andremachon/.hermes/shared/qwen4-loop-test/voxe", "note": "", "tokens": 14809, "reasoning": 7684, "wall_s": 224.1, "html_bytes": 17150, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/stock_t1_med/medieval-castle/index.html", "thumb": "qwen4-35b-a3b/stock_t1_med/medieval-castle/shot.png"}, {"id": "stock_t1_med/pirate-cove", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "stock_t1_med", "effort": "medium", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "stock_t1_med / pirate-cove", "status": "broken", "fix": "ReferenceError: Invalid left-hand side in assignment\n    at file:///Users/andremachon/.hermes/shared/qwen4-loo", "note": "", "tokens": 36389, "reasoning": 28357, "wall_s": 582.0, "html_bytes": 17695, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/stock_t1_med/pirate-cove/index.html", "thumb": "qwen4-35b-a3b/stock_t1_med/pirate-cove/shot.png"}, {"id": "vox_loop_t3/cyberpunk-alley", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3", "effort": "default", "world": "cyberpunk-alley", "world_title": "Cyberpunk Alley", "title": "vox_loop_t3 / cyberpunk-alley", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 57757, "wall_s": 3396.7, "html_bytes": 16414, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3/cyberpunk-alley/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3/cyberpunk-alley/shot.png"}, {"id": "vox_loop_t3/floating-sky-island", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3", "effort": "default", "world": "floating-sky-island", "world_title": "Floating Sky Island", "title": "vox_loop_t3 / floating-sky-island", "status": "broken", "fix": "TypeError: treePlaced is not iterable\n    at file:///Users/andremachon/.hermes/shared/qwen4-loop-test/voxel/vo", "note": "", "tokens": 45304, "reasoning": 32791, "wall_s": 1192.4, "html_bytes": 29423, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3/floating-sky-island/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3/floating-sky-island/shot.png"}, {"id": "vox_loop_t3/jungle-temple", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3", "effort": "default", "world": "jungle-temple", "world_title": "Jungle Temple", "title": "vox_loop_t3 / jungle-temple", "status": "working", "fix": "", "note": "0 console errors", "tokens": 33240, "reasoning": 23977, "wall_s": 947.3, "html_bytes": 21777, "colours": 758, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3/jungle-temple/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3/jungle-temple/shot.png"}, {"id": "vox_loop_t3/medieval-castle", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3", "effort": "default", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "vox_loop_t3 / medieval-castle", "status": "working", "fix": "", "note": "0 console errors", "tokens": 56922, "reasoning": 44129, "wall_s": 2550.7, "html_bytes": 29254, "colours": 585, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3/medieval-castle/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3/medieval-castle/shot.png"}, {"id": "vox_loop_t3_high/cyberpunk-alley", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3_high", "effort": "high", "world": "cyberpunk-alley", "world_title": "Cyberpunk Alley", "title": "vox_loop_t3_high / cyberpunk-alley", "status": "broken", "fix": "TypeError: Spread syntax requires ...iterable[Symbol.iterator] to be a function\n    at file:///Users/andremach", "note": "", "tokens": 28005, "reasoning": 17999, "wall_s": 1184.4, "html_bytes": 22747, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3_high/cyberpunk-alley/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3_high/cyberpunk-alley/shot.png"}, {"id": "vox_loop_t3cap/pirate-cove", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3cap", "effort": "default", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "vox_loop_t3cap / pirate-cove", "status": "working", "fix": "", "note": "0 console errors", "tokens": 34788, "reasoning": 24599, "wall_s": 1017.3, "html_bytes": 22364, "colours": 783, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3cap/pirate-cove/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3cap/pirate-cove/shot.png"}, {"id": "vox_loop_t3cd/pirate-cove", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "looped", "arm": "vox_loop_t3cd", "effort": "default", "world": "pirate-cove", "world_title": "Pirate Cove", "title": "vox_loop_t3cd / pirate-cove", "status": "broken", "fix": "no browser errors", "note": "", "tokens": 65536, "reasoning": 53534, "wall_s": 2142.9, "html_bytes": 25911, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/vox_loop_t3cd/pirate-cove/index.html", "thumb": "qwen4-35b-a3b/vox_loop_t3cd/pirate-cove/shot.png"}, {"id": "vox_stock_t1/cyberpunk-alley", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "vox_stock_t1", "effort": "default", "world": "cyberpunk-alley", "world_title": "Cyberpunk Alley", "title": "vox_stock_t1 / cyberpunk-alley", "status": "broken", "fix": "SyntaxError: Unexpected token ','", "note": "", "tokens": 28431, "reasoning": 16605, "wall_s": 1155.6, "html_bytes": 25232, "colours": 0, "voxels": null, "href": "qwen4-35b-a3b/vox_stock_t1/cyberpunk-alley/index.html", "thumb": "qwen4-35b-a3b/vox_stock_t1/cyberpunk-alley/shot.png"}, {"id": "vox_stock_t1/medieval-castle", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "vox_stock_t1", "effort": "default", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "vox_stock_t1 / medieval-castle", "status": "broken", "fix": "SyntaxError: Unexpected token ']'", "note": "", "tokens": 41208, "reasoning": 31471, "wall_s": 713.6, "html_bytes": 21180, "colours": null, "voxels": null, "href": "qwen4-35b-a3b/vox_stock_t1/medieval-castle/index.html", "thumb": "qwen4-35b-a3b/vox_stock_t1/medieval-castle/shot.png"}, {"id": "fix/Qwen4 stock/medieval-castle", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "Qwen4 stock_repaired", "effort": "max", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "Qwen4 stock / medieval-castle (repaired)", "status": "repaired", "fix": "deleted a no-op line whose typo (`0?`) broke parsing", "note": "repaired copy renders; original failed verification", "tokens": null, "reasoning": null, "wall_s": null, "html_bytes": 21137, "colours": null, "voxels": null, "href": "fixed/stock_t1_medieval-castle_repaired.html", "thumb": "fixed/stock_t1_medieval-castle_repaired_shot.png"}, {"id": "fix/Qwen3.8 4-pass/medieval-castle", "model": "Qwen3.8-Flash-Next", "family": "qwen38", "host": "2x DGX Spark (TensorFold)", "mode": "looped", "arm": "Qwen3.8 4-pass_repaired", "effort": "default", "world": "medieval-castle", "world_title": "Medieval Castle", "title": "Qwen3.8 4-pass / medieval-castle (repaired)", "status": "repaired", "fix": "setColorAt needs a THREE.Color, not a hex number", "note": "repaired copy renders; original failed verification", "tokens": null, "reasoning": null, "wall_s": null, "html_bytes": 22665, "colours": null, "voxels": null, "href": "fixed/spark_loop4_medieval-castle_repaired.html", "thumb": "fixed/spark_loop4_medieval-castle_repaired_shot.png"}, {"id": "fix/Qwen4 stock/cyberpunk-alley", "model": "Qwen4 35B-A3B", "family": "qwen4", "host": "Mac (Sushi STQ)", "mode": "standard", "arm": "Qwen4 stock_repaired", "effort": "max", "world": "cyberpunk-alley", "world_title": "Cyberpunk Alley", "title": "Qwen4 stock / cyberpunk-alley (repaired)", "status": "repaired", "fix": "gv() now returns its block; scale coerced; camera pulled back", "note": "repaired copy renders; original failed verification", "tokens": null, "reasoning": null, "wall_s": null, "html_bytes": 25384, "colours": null, "voxels": null, "href": "fixed/stock_t1_cyberpunk-alley_repaired.html", "thumb": "fixed/stock_t1_cyberpunk-alley_repaired_shot.png"}];
+const fmt = n => n == null ? '' : Number(n).toLocaleString('en-US');
+const grid = document.getElementById('grid');
+const fm = document.getElementById('fm'), fw = document.getElementById('fw'), fmode = document.getElementById('fmode'),
+      fs = document.getElementById('fs'), fq = document.getElementById('fq'), sortEl = document.getElementById('sort'),
+      countEl = document.getElementById('count');
+function uniq(key){ return [...new Set(DATA.map(d => d[key]).filter(Boolean))].sort(); }
+uniq('model').forEach(m => fm.add(new Option(m, m)));
+uniq('world').forEach(w => fw.add(new Option((DATA.find(d => d.world === w) || {}).world_title || w, w)));
+
+function metaLine(d){
+  const bits = [];
+  if (d.tokens != null) bits.push(fmt(d.tokens) + ' tok');
+  if (d.reasoning != null) bits.push(fmt(d.reasoning) + ' reasoning');
+  if (d.wall_s != null) bits.push(Math.round(d.wall_s) + ' s');
+  if (d.voxels) bits.push(fmt(d.voxels) + ' voxels');
+  if (d.html_bytes) bits.push(fmt(d.html_bytes) + ' B');
+  if (d.colours != null) bits.push(d.colours + ' colours');
+  return bits.join(' · ');
+}
+function render(){
+  let rows = DATA.slice();
+  const q = fq.value.trim().toLowerCase();
+  rows = rows.filter(d => {
+    if (fm.value && d.model !== fm.value) return false;
+    if (fw.value && d.world !== fw.value) return false;
+    if (fmode.value && d.mode !== fmode.value) return false;
+    if (fs.value) {
+      if (fs.value === 'valid') { if (d.status === 'broken') return false; }
+      else if (d.status !== fs.value) return false;
+    }
+    if (q && !(d.id + ' ' + d.arm + ' ' + d.world_title + ' ' + d.world + ' ' + d.model + ' ' + d.host + ' ' + d.mode).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const by = (k) => (a, b) => (a[k] ?? '') < (b[k] ?? '') ? -1 : 1;
+  if (sortEl.value === 'model') rows.sort((a, b) => a.model.localeCompare(b.model) || a.world.localeCompare(b.world));
+  else if (sortEl.value === 'world') rows.sort((a, b) => (a.world_title || a.world).localeCompare(b.world_title || b.world));
+  else if (sortEl.value === 'tokens-desc') rows.sort((a, b) => (b.tokens || 0) - (a.tokens || 0));
+  else rows.sort((a, b) => (a.tokens || Infinity) - (b.tokens || Infinity));
+  grid.innerHTML = '';
+  countEl.textContent = rows.length + ' of ' + DATA.length + ' runs';
+  if (!rows.length) { grid.innerHTML = '<div class="empty">No runs match the filters.</div>'; return; }
+  for (const d of rows) {
+    const a = document.createElement('a'); a.className = 'card'; a.href = d.href;
+    const st = {working:'ok', repaired:'rep', broken:'bad'}[d.status] || '';
+    const stLabel = {working:'working', repaired:'repaired', broken:'broken'}[d.status] || d.status;
+    const modeBadge = d.mode === 'looped' ? `<span class="b loop">looped</span>` : `<span class="b stock">standard</span>`;
+    const thumb = (d.status !== 'broken' && d.thumb)
+      ? `<div class="thumb"><img src="${d.thumb}" alt="" loading="lazy" onerror="this.parentElement.replaceWith(Object.assign(document.createElement('div'),{className:'nothumb',textContent:'no screenshot (page failed)'}))"></div>`
+      : `<div class="nothumb">${(d.fix || 'page did not render').replace(/</g, '&lt;')}</div>`;
+    let fixHtml = '';
+    if (d.fix) fixHtml = `<div class="fixbox ${d.status === 'broken' ? 'bad' : ''}">${d.status === 'repaired' ? 'fix: ' : ''}${d.fix.replace(/</g, '&lt;')}</div>`;
+    a.innerHTML = thumb + `<div class="body">
+      <h3>${d.world_title || d.world}</h3>
+      <div class="badges"><span class="b">${d.model}</span>${modeBadge}<span class="b ${st}">${stLabel}</span></div>
+      <p class="meta">${metaLine(d)}</p>
+      <p class="host">${d.arm} · ${d.host}</p>
+      ${fixHtml}
+      <span class="open">open this world ↗</span>
+    </div>`;
+    grid.appendChild(a);
+  }
+}
+[fm, fw, fmode, fs, fq, sortEl].forEach(el => el.addEventListener('input', render));
+render();
+</script>
 </body>
 </html>

@@ -82,7 +82,7 @@ scene.background = new THREE.Color(0x2b1e4f);
 scene.fog = new THREE.Fog(0x3a2560, 70, 165);
 
 const camera = new THREE.PerspectiveCamera(48, innerWidth/innerHeight, .1, 400);
-camera.position.set(-34, 28, 42);
+camera.position.set(38, 30, 50);
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
@@ -233,7 +233,7 @@ chalet(20, 22,0, C.wall, C.roofPurple);
 /* ---------- Trees ---------- */
 function pine(x,z,s=1){
   const h = groundHeight(x,z);
-  box(x,h+1,z,1,2*s,C.trunkDark);
+  box(x,h+1,z,1,2*s,1,C.trunkDark);
   for(let layer=0; layer<4; layer++){
     const r=2-layer, y=h+2+layer*2;
     for(let dx=-r;dx<=r;dx++) for(let dz=-r;dz<=r;dz++){

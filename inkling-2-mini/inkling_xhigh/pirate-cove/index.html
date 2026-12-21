@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tropical Pirate Cove — Voxel Art</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; overflow:hidden; background:#0c1c26; }
+  #app { position:fixed; inset:0; }
+  canvas { display:block; }
+  #ui { position:fixed; top:20px; left:20px; z-index:10; pointer-events:none; }
+  .card {
+    pointer-events:auto;
+    background:rgba(10,22,28,.62);
+    border:1px solid rgba(255,255,255,.16);
+    border-radius:18px;
+    padding:16px 20px 14px;
+    backdrop-filter:blur(10px);
+    max-width:305px;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);
+  }
+  .kicker { font:600 10px/1 'Trebuchet MS', system-ui, sans-serif; letter-spacing:.28em; color:#ffd166; text-transform:uppercase; margin-bottom:8px; }
+  h1 { font-family:Georgia,'Times New Roman',serif; font-size:25px; line-height:1.15; color:#fdf3d8; font-weight:700; }
+  h1 .accent { color:#ffd166; }
+  .sub { font:400 11.5px/1.55 'Segoe UI', system-ui, sans-serif; color:#cfe3ec; margin:8px 0 12px; }
+  .row { display:flex; gap:8px; }
+  button { cursor:pointer; font:600 11px/1 'Trebuchet MS', system-ui, sans-serif; letter-spacing:.06em; color:#0d1f27; background:#ffd166; border:none; border-radius:10px; padding:9px 12px; box-shadow:0 3px 12px rgba(0,0,0,.35); transition:transform .12s, background .12s; }
+  button:hover { transform:translateY(-2px); background:#ffe08a; }
+  button.ghost { background:rgba(255,255,255,.12); color:#e8f2f5; border:1px solid rgba(255,255,255,.22); }
+  button.ghost:hover { background:rgba(255,255,255,.2); }
+  #hint { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); z-index:10; font:500 10.5px/1.6 'Segoe UI', system-ui, sans-serif; letter-spacing:.12em; color:#eaf6f9; background:rgba(10,22,28,.45); border:1px solid rgba(255,255,255,.12); padding:8px 16px; border-radius:999px; backdrop-filter:blur(8px); pointer-events:none; white-space:nowrap; }
+  @media (max-width:640px){ .card{max-width:230px} h1{font-size:20px} #hint{display:none} }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="ui">
+  <div class="card">
+    <div class="kicker">Voxel Art Benchmark</div>
+    <h1>Tropical<br><span class="accent">Pirate Cove</span></h1>
+    <p class="sub">Palm-lined beach · hidden sea cave with treasure · clifftop fortress · a galleon at anchor — carved from colorful voxels.</p>
+    <div class="row">
+      <button id="rotateBtn">⏸ Pause orbit</button>
+      <button id="resetBtn" class="ghost">Reset view</button>
+    </div>
+  </div>
+</div>
+<div id="hint">DRAG — orbit &nbsp;•&nbsp; WHEEL — zoom &nbsp;•&nbsp; R — reset &nbsp;•&nbsp; SPACE — pause orbit</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- deterministic random ----------
+let seed = 20240521;
+function rnd(){ seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+
+// ---------- Renderer / Scene / Camera ----------
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// sky gradient canvas
+const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
+const g = cv.getContext('2d');
+const grad = g.createLinearGradient(0,0,0,256);
+grad.addColorStop(0, '#2d7ac2');
+grad.addColorStop(0.55, '#7ecbe8');
+grad.addColorStop(0.82, '#d7f3ea');
+grad.addColorStop(1, '#f2f8e9');
+g.fillStyle = grad; g.fillRect(0,0,4,256);
+const skyTex = new THREE.CanvasTexture(cv); skyTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = skyTex;
+scene.fog = new THREE.Fog(0xcdeef0, 70, 155);
+
+const camera = new THREE.PerspectiveCamera(33, window.innerWidth/window.innerHeight, 0.5, 400);
+const CAM0 = new THREE.Vector3(27, 23, 34);
+const TGT0 = new THREE.Vector3(0, 2.2, 0);
+camera.position.copy(CAM0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(TGT0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 14;
+controls.maxDistance = 90;
+controls.minPolarAngle = 0.15;
+controls.maxPolarAngle = 1.44;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.55;
+controls.update();
+
+// ---------- Lights ----------
+const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x3f6a52, 0.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.05);
+sun.position.set(30, 46, 20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 5; sun.shadow.camera.far = 130;
+sun.shadow.camera.left = -32; sun.shadow.camera.right = 32;
+sun.shadow.camera.top = 32; sun.shadow.camera.bottom = -32;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35;
+scene.add(sun); scene.add(sun.target);
+
+// point lights
+const caveLight = new THREE.PointLight(0xffb347, 1.5, 8, 2);
+caveLight.position.set(10.5, 2.6, 0); scene.add(caveLight);
+const lanternLight = new THREE.PointLight(0xffca6a, 0.95, 10, 2);
+lanternLight.position.set(-8, 3.4, 17); scene.add(lanternLight);
+
+// ---------- Palette ----------
+const C = {
+  sandA:'#eed9a2', sandB:'#e3c68a',
+  dirtA:'#8a5a3b', dirtB:'#7c4f33',
+  grassA:'#58c24a', grassB:'#4cc144',
+  plateauGrassA:'#5ac24e', plateauGrassB:'#4db341',
+  rockA:'#8d8d94', rockB:'#76747f',
+  path:'#b98a5a', pathB:'#a87c4e'
+};
+
+// ---------- Voxel store ----------
+const vox = [];
+function addBox(x,y,z,c,s=1){ vox.push({x,y,z,c,s}); }
+
+function ellipseContains(px,pz,cx,cz,rx,rz){
+  const dx=(px-cx)/rx, dz=(pz-cz)/rz; return dx*dx+dz*dz <= 1;
+}
+function zoneAt(x,z){
+  const d = Math.hypot(x,z);
+  if (x>=17 && x<=18 && z>=-6 && z<=-5) return 'islet';
+  if (ellipseContains(x,z,-7,-8.8,5.2,4.6)) return 'plateau';
+  if (x>=8 && x<=12 && Math.abs(z)<=3) return 'cave';
+  if (d<=14) return d<=10.5 ? 'grass' : 'sand';
+  return null;
+}
+const surfOf = {grass:1, sand:0, islet:0, plateau:5, cave:4};
+
+function topColorFor(zone,x,z,checker,isPath){
+  if (isPath) return checker ? C.path : C.pathB;
+  if (zone==='plateau') return checker ? C.plateauGrassA : C.plateauGrassB;
+  if (zone==='grass') return checker ? C.grassA : C.grassB;
+  if (zone==='sand' || zone==='islet') return checker ? C.sandA : C.sandB;
+  return checker ? C.rockA : C.rockB;
+}
+
+function pushColumn(x,z,zone,surfaceY,topC){
+  const checker = (((x+z)%2)+2)%2;
+  for (let y=-2; y<=surfaceY; y++){
+    if (zone==='cave' && x>=10 && x<=12 && Math.abs(z)<=1 && y>=1 && y<=3) continue; // tunnel carve
+    let c;
+    if (y===surfaceY) c = topC;
+    else if (zone==='grass' || zone==='sand' || zone==='islet') c = checker ? C.dirtA : C.dirtB;
+    else c = checker ? C.rockA : C.rockB;
+    if (zone==='cave' && x>=10 && Math.abs(z)<=1 && y===0) c = '#5f5c6b'; // cave floor
+    vox.push({x,y,z,c,s:1});
+  }
+}
+
+for (let x=-15; x<=15; x++){
+  for (let z=-15; z<=15; z++){
+    const d = Math.hypot(x,z);
+    if (d > 15.5) continue;
+    const zone = zoneAt(x,z);
+    if (!zone || zone==='islet') continue;
+    const isPath = x===-7 && z>=-6 && z<=10 && (zone==='grass' || zone==='sand' || zone==='plateau');
+    const surfaceY = surfOf[zone];
+    const checker = (((x+z)%2)+2)%2;
+    const topC = topColorFor(zone,x,z,checker,isPath);
+    pushColumn(x,z,zone,surfaceY,topC);
+  }
+}
+// tiny islet (south-east rock)
+for (const x of [17,18]) for (const z of [-6,-5]){
+  const checker = (((x+z)%2)+2)%2;
+  pushColumn(x,z,'islet',0,checker ? C.sandA : C.sandB);
+}
+
+// foam ring
+for (let a=-165; a<=165; a+=15){
+  const rad = a*Math.PI/180;
+  const fx = Math.cos(rad)*14.6, fz = Math.sin(rad)*14.6;
+  if (Math.hypot(fx-17.5, fz+5.5) < 3.4) continue;
+  if (Math.hypot(fx+11.5, fz-13.5) < 5.6) continue;
+  if (fx>=-9.4 && fx<=-6.0 && fz>=9.4 && fz<=18.6) continue;
+  if (Math.hypot(fx-14, fz-6.5) < 2.8) continue;
+  vox.push({x:fx, y:0, z:fz, c:'#e8fcf4', s:0.9});
+}
+
+// ---------- Fortress (back-left plateau) ----------
+const stone = '#9aa0a8', stoneDark = '#6f747e';
+
+// keep block + battlements
+for (let x=-8; x<=-6; x++) for (let z=-10; z<=-8; z++) for (let y=6; y<=8; y++) addBox(x,y,z,stone);
+for (const x of [-8,-6]) for (const z of [-10,-8]) addBox(x,9,z,stoneDark);
+addBox(-7,6,-8,'#3a2a18');           // keep door
+addBox(-7,7,-8,'#23262e');           // keep window
+// walls
+for (let x=-10; x<=-4; x++){ addBox(x,6,-11,stone); addBox(x,7,-11,stone); }
+for (const x of [-10,-7,-4]) addBox(x,8,-11,stoneDark);
+for (let z=-11; z<=-6; z++){ addBox(-10,6,z,stone); addBox(-10,7,z,stone); }
+for (const z of [-9,-7]) addBox(-10,8,z,stoneDark);
+for (let z=-11; z<=-6; z++){ addBox(-4,6,z,stone); addBox(-4,7,z,stone); }
+for (const z of [-9,-7]) addBox(-4,8,z,stoneDark);
+for (const x of [-10,-9,-8]){ addBox(x,6,-6,stone); addBox(x,7,-6,stone); }
+for (const x of [-5,-4]){ addBox(x,6,-6,stone); addBox(x,7,-6,stone); }
+for (const x of [-10,-8,-5,-4]) addBox(x,8,-6,stoneDark);
+// gate (dark archway aligned with path)
+addBox(-7,6,-6,'#241a12'); addBox(-6,6,-6,'#241a12');
+addBox(-7,7,-6,stoneDark); addBox(-6,7,-6,stoneDark);
+// corner towers
+addBox(-10,8,-11,stoneDark); addBox(-10,9,-11,stone);
+addBox(-4,8,-11,stoneDark); addBox(-4,9,-11,stone);
+addBox(-4,10,-11,'#5a3a22'); // flag pole
+// courtyard props
+addBox(-8,6,-7,'#8a5a2b'); addBox(-8,7,-7,'#7a4f2a');
+addBox(-5,6,-7,'#a9753f');
+
+// ---------- Cave treasure & decor ----------
+addBox(10,1,0,'#8a5a2b');           // treasure chest
+addBox(10,2,0,'#e3b83a',0.9);       // gold lid
+addBox(11,1,-1,'#f0c75e');          // coin pile
+addBox(11,2,-1,'#d4a017',0.8);
+addBox(11,1,1,'#d62828');           // ruby gem
+
+// ---------- Palms ----------
+function surfOf2(n){ return (n==='grass')?1 : (n==='sand'||n==='islet')?0 : (n==='plateau')?5 : 4; }
+function palm(x,z){
+  const zone = zoneAt(x,z); if (!zone) return;
+  const surf = surfOf[zone];
+  const h = 4 + Math.floor(rnd()*3);
+  const leanX = (rnd()<0.5?-1:1)*(0.2+rnd()*0.35);
+  const leanZ = (rnd()-0.5)*0.6;
+  for (let i=0; i<h; i++){
+    const px = x + Math.round(leanX*i), pz = z + Math.round(leanZ*i);
+    addBox(px, surf+i, pz, i%2 ? '#6e4430' : '#7d5136');
+  }
+  const topX = x + Math.round(leanX*h), topZ = z + Math.round(leanZ*h), topY = surf + h;
+  addBox(topX, topY, topZ, '#1f7a33');
+  addBox(topX, topY+1, topZ, '#3fbf5a');
+  const ring = [[1,0],[-1,0],[0,1],[0,-1],[

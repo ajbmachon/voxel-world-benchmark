@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ravensgate Castle — Voxel Art</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: linear-gradient(180deg, #3aa2ef 0%, #8fd0f2 55%, #e6f7ff 100%);
+  }
+  #scene { position: fixed; inset: 0; z-index: 2; }
+  #scene canvas { display: block; }
+  .sun {
+    position: fixed; z-index: 1; top: 6%; right: 11%;
+    width: 120px; height: 120px; border-radius: 50%;
+    background: radial-gradient(circle, #fff9d6 0%, #ffe27a 32%, #ffb347 55%, rgba(255,170,60,0) 72%);
+    filter: blur(0.5px); pointer-events: none;
+  }
+  .moon {
+    position: fixed; z-index: 1; top: 8%; right: 12%;
+    width: 76px; height: 76px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 36%, #ffffff 0%, #e6ecf7 42%, #c9d4e8 78%, rgba(200,210,230,0) 100%);
+    box-shadow: 0 0 55px 2px rgba(210,220,245,0.35);
+    pointer-events: none; display: none;
+  }
+  #ui { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+  .panel {
+    position: absolute; top: 20px; left: 20px;
+    max-width: 340px; pointer-events: auto;
+    background: rgba(18, 20, 28, 0.62);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 16px;
+    padding: 18px 22px;
+    color: #fff;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+  }
+  .panel h1 {
+    font-size: 1.45rem; letter-spacing: 0.08em; font-weight: 700;
+    color: #ffd479; text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  }
+  .panel p { margin-top: 8px; font-size: 0.82rem; line-height: 1.55; color: rgba(255,255,255,0.82); }
+  .panel .hint { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.14); font-size: 0.72rem; color: rgba(255,255,255,0.55); letter-spacing: 0.04em; }
+  .controls {
+    position: absolute; right: 18px; bottom: 18px;
+    display: flex; gap: 8px; pointer-events: auto;
+  }
+  .controls button {
+    font-family: inherit; font-size: 0.86rem; letter-spacing: 0.03em;
+    padding: 10px 16px; border-radius: 999px; cursor: pointer;
+    color: #fff; background: rgba(18,20,28,0.60);
+    border: 1px solid rgba(255,255,255,0.22);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+    transition: all 0.22s ease;
+  }
+  .controls button:hover { transform: translateY(-2px); border-color: #ffd479; color: #ffd479; }
+  .controls button.active {
+    background: linear-gradient(180deg, #ffd479, #f0a940);
+    color: #3a2410; border-color: #ffe3a1;
+    box-shadow: 0 8px 24px rgba(255,180,70,0.45);
+    font-weight: 700;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <div class="sun"  id="sunDiv"></div>
+  <div class="moon" id="moonDiv"></div>
+  <div id="scene"></div>
+  <div id="ui">
+    <div class="panel">
+      <h1>✦ RAVEN GATES ✦</h1>
+      <p>A hand-built voxel medieval castle on a scenic hillside — moat, keep, banners, torches &amp; surrounding forest.</p>
+      <p class="hint">DRAG to orbit &nbsp;·&nbsp; SCROLL to zoom &nbsp;·&nbsp; RIGHT-DRAG to pan</p>
+    </div>
+    <div class="controls">
+      <button data-mood="day"   class="active">☀️ Day</button>
+      <button data-mood="dusk">🌇 Dusk</button>
+      <button data-mood="night">🌙 Night</button>
+    </div>
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ================= Renderer / Scene ================= */
+const container = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xd6ecf5, 55, 135);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 400);
+camera.position.set(30, 22, 38);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 6, -3);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.minDistance = 13;
+controls.maxDistance = 95;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.42;
+
+let idleTimer = null;
+controls.addEventListener('start', () => { controls.autoRotate = false; if (idleTimer) clearTimeout(idleTimer); });
+controls.addEventListener('end',   () => { idleTimer = setTimeout(() => controls.autoRotate = true, 4500); });
+
+/* ================= Lights ================= */
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x445c33, 0.95);
+const sun = new THREE.DirectionalLight(0xfff2d8, 2.15);
+sun.position.set(28, 42, 20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -34; sun.shadow.camera.right = 34;
+sun.shadow.camera.top = 34;   sun.shadow.camera.bottom = -34;
+sun.shadow.camera.near = 5;   sun.shadow.camera.far = 120;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.02;
+sun.target.position.set(0, 0, -4);
+scene.add(hemi, sun, sun.target);
+
+const gateLight = new THREE.PointLight(0xffb45e, 0.35, 13, 2);
+gateLight.position.set(0, 9.8, -0.4);
+scene.add(gateLight);
+const keepLight = new THREE.PointLight(0xffc27a, 0.55, 14, 2);
+keepLight.position.set(0, 15.6, -8.5);
+scene.add(keepLight);
+
+/* ================= Palette & builder ================= */
+const C = {
+  grass: 0x5fae4a, grassL: 0x82c25e, grassD: 0x4c8f43,
+  dirt: 0x8a6b4f, platTop: 0xcbb894,
+  path: 0xc2a878, bridge: 0x9fa39b,
+  stone: 0xbfb6a6, stoneD: 0xa79f8d,
+  roof: 0xb4502e, roofD: 0x8a3c21,
+  door: 0x4a2f1c, wood: 0x6b4226,
+  gold: 0xd8b544,
+  trunk: 0x5d4030,
+  leaf1: 0x2e7d32, leaf2: 0x43a047, leaf3: 0x57b85e,
+  autumn1: 0xe08a2e, autumn2: 0xc65a2c, autumn3: 0xe6b33e,
+  rock: 0x8d8d94
+};
+
+const voxels = [];
+const waterVoxels = [];
+function wpush(x, y, z, color, scale = 1) { voxels.push({ x, y, z, color, scale }); }
+function fillColumnY(x, z, y0, yTop, color, topColor = null) {
+  for (let y = y0; y < yTop; y++) {
+    const isTop = y === yTop - 1;
+    wpush(x, y, z, isTop && topColor !== null ? topColor : color);
+  }
+}
+
+function hash(x, z) {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function terrainHeight(x, z) {
+  let h = (12 - z) * 0.62 - 2.5;
+  h = Math.max(0, Math.min(6, Math.round(h)));
+  const flank = Math.max(0, (Math.abs(x) - 11) * 0.42);
+  h += Math.round(flank);
+  if (hash(x * 3.7 + 11, z * 3.1 + 5) < 0.2) h += 1;
+  return Math.min(8, h);
+}
+
+/* ================= Terrain / Moat / Path ================= */
+function placeCell(x, z) {
+  const plateau = Math.abs(x) <= 7 && z >= -11 && z <= -1;
+  const moatSide = (Math.abs(x) >= 8 && Math.abs(x) <= 10 && z >= -11 && z <= -1);
+  const moatBack = (Math.abs(x) <= 10 && z >= -13 && z <= -12);
+  const moatFront = (Math.abs(x) <= 10 && z >= 0 && z <= 2);
+  const bridge = (Math.abs(x) <= 1 && z >= 0 && z <= 2);
+
+  if (plateau) {
+    const top = hash(x * 2.1 + 3, z * 1.3) < 0.18 ? 0xd5c29a : C.platTop;
+    fillColumnY(x, z, 0, 7, C.dirt, top);
+    return;
+  }
+  if (moatSide || moatBack || moatFront) {
+    if (bridge) {
+      fillColumnY(x, z, 0, 7, C.bridge);
+      return;
+    }
+    fillColumnY(x, z, 0, 5, C.dirt);
+    waterVoxels.push({
+      x, y: 5, z,
+      color: hash(x * 3.1, z * 1.7) < 0.4 ? 0x2f8fd0 : 0x4fb3e0
+    });
+    return;
+  }
+  const isPath = Math.abs(x) <= 1 && z >= 3;
+  let h = terrainHeight(x, z);
+  if (isPath && h < 1) h = 1;
+  const r = hash(x * 2.1 + 3, z * 1.3);
+  const topColor = isPath ? C.path
+    : (r < 0.14 ? C.grassL : (r > 0.86 ? C.grassD : C.grass));
+  fillColumnY(x, z, 0, h, C.dirt, topColor);
+}
+for (let z = -16; z <= 16; z++) for (let x = -16; x <= 16; x++) placeCell(x, z);
+
+// Bridge parapets
+for (const x of [-1, 1]) for (let z = 0; z <= 2; z++) wpush(x, 7, z, C.stoneD);
+
+/* ================= Forest / Rocks / Flowers ================= */
+function blocked(x, z) {
+  if (Math.abs(x) <= 10 && z >= -13 && z <= 2) return true;            // plateau + moat
+  if (Math.abs(x) <= 2 && z >= 3) return true;                          // path corridor
+  if (x >= 4 && x <= 10 && z >= 4 && z <= 10) return true;               // sheep meadow
+  return false;
+}
+
+function placeTree(x, z) {
+  const h = terrainHeight(x, z);
+  const r = hash(x * 5.13 + 7, z * 7.71 + 3);
+  const autumn = r < 0.2;
+  const roundTree = r >= 0.38;
+  const pick = hash(x * 1.13 + 3, z * 2.31 + 1);
+  let leaf;
+  if (autumn) leaf = pick < 0.34 ? C.autumn1 : (pick < 0.67 ? C.autumn2 : C.autumn3);
+  else leaf = pick < 0.36 ? C.leaf1 : (pick < 0.72 ? C.leaf2 : C.leaf3);
+
+  if (roundTree) {
+    fillColumnY(x, z, h, h + 2, C.trunk);                         // trunk
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      if (Math.abs(dx) === 1 && Math.abs(dz) === 1 && r > 0.58) continue;  // octagonal shape
+      wpush(x + dx, h + 2, z + dz, leaf);
+    }
+    wpush(x, h + 3, z, leaf);
+  } else {
+    fillColumnY(x, z, h, h + 1, C.trunk);                         // trunk
+    wpush(x, h + 1, z, leaf, 2.55);
+    wpush(x, h + 2, z, leaf, 1.7);
+    wpush(x, h + 3, z, leaf, 0.8);
+  }
+}
+for (let z = -16; z <= 16; z++) for (let x = -16; x <= 16; x++) {
+  if (blocked(x, z)) continue;
+  if (hash(x * 5.13 + 7, z * 7.71 + 3) < 0.115) placeTree(x, z);
+}
+
+// Rocks
+for (const [rx, rz] of [[-12, -6], [13, -5], [-13, 7], [12, 8]]) {
+  wpush(rx, terrainHeight(rx, rz), rz, C.rock, 0.8);
+  wpush(rx + 0.7, terrainHeight(rx, rz) - 0.4 ? terrainHeight(rx, rz) : 0, rz + 0.6, C.rock, 0.5);
+}
+// Flowers
+const flowerColors = [0xffdf6b, 0xf28bd0, 0xffffff, 0xb98cff];
+let flowerCount = 0;
+for (let z = -16; z <= 16; z++) for (let x = -16; x <= 16; x++) {
+  if (blocked(x, z) || flowerCount >= 26) continue;
+  if (hash(x * 9.3 + 1, z * 8.1 + 2) < 0.055) {
+    const h = terrainHeight(x, z);
+    if (h < 1) continue;
+    wpush(x, h, z, flowerColors[Math.floor(hash(x * 3.3, z * 1.9) * 4)], 0.42);
+    flowerCount++;
+  }
+}
+
+/* ================= Castle ================= */
+const PLAT = 7;
+const ST = C.stone, STd = C.stoneD;
+
+// Keep
+for (let x = -3; x <= 3; x++) for (let z = -10; z <= -7; z++) {
+  fillColumnY(x, z, PLAT, 14, ST);
+  if ((x + z) % 2 === 0 && (x === -3 || x === 3 || z === -10 || z === -7)) wpush(x, 14, z, ST);
+}
+// Side walls
+for (const x of [-7, 7]) for (let z = -9; z <= -3; z++) {
+  fillColumnY(x, z, PLAT, 9, ST);
+  if (z % 2 !== 0) wpush(x, 9, z, ST);
+}
+// Front wall segments
+for (let x = -7; x <= -5; x++) fillColumnY(x, -1, PLAT, 10, ST);
+for (let x = 5; x <= 7; x++) fillColumnY(x, -1, PLAT, 10, ST);
+for (const x of [-7, -5, 5, 7]) wpush(x, 10, -1, ST);
+// Gate towers
+for (const x of [-4, -3, 3, 4]) for (const z of [-2, -1]) fillColumnY(x, z, PLAT, 12, STd);
+for (const [x, z] of [[-4, -1], [-3, -2], [3, -1], [4, -2]]) wpush(x, 12, z, STd);
+// Gate door + stepped arch + cap
+for (const x of [-1, 0, 1]) fillColumnY(x, -1, PLAT, 9, C.door);
+wpush(0, 9, -1, C.door);
+for (let x = -2; x <= 2; x++) wpush(x, 10, -1, STd);
+// Front corner towers
+for (const x of [-7, -6, 6, 7]) for (const z of [-2, -1]) fillColumnY(x, z, PLAT, 11, ST);
+for (const [x, z] of [[-7, -1], [-6, -2], [6, -2], [7, -1]]) wpush(x, 11, z, ST);
+// Back corner towers + cone roofs
+for (const [cx, cz] of [[-6.5, -10.5], [6.5, -10.5]]) {
+  for (const x of [cx - 0.5, cx + 0.5]) for (const z of [cz - 0.5, cz + 0.5]) fillColumnY(x, z, PLAT, 11, ST);
+  wpush(cx, 11, cz, C.roof);
+  wpush(cx, 12, cz, C.roof);
+  wpush(cx, 13, cz, C.gold, 0.55);
+}
+// Well in courtyard
+for (const x of [-2, -1]) for (const z of [-5, -4]) fillColumnY(x, z, PLAT, 8, STd);
+wpush(-1.5, 8, -4.5, 0x2a2118, 0.55);
+wpush(-2, 8, -5, C.wood, 0.4);
+wpush(-1, 8, -4, C.wood, 0.4);
+wpush(-1.5, 9, -4.5, C.roof, 1.7);
+wpush(-1.5, 10, -4.5, C.roofD, 0.7);
+// Crate + barrels in courtyard
+wpush(2, 7, -6, 0x8a5a33, 0.88);
+wpush(1, 7, -5, 0x7a4a28, 0.78);
+wpush(2, 7, -5, 0x7a4a28, 0.78);
+
+/* ================= Instanced Mesh ================= */
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const mesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), voxels.length);
+const dummy = new THREE.Object3D();
+const colTmp = new THREE.Color();
+for (let i = 0; i < voxels.length; i++) {
+  const v = voxels[i];
+  dummy.position.set(v.x, v.y + 0.5, v.z);
+  dummy.scale.setScalar(v.scale);
+  dummy.updateMatrix();
+  mesh.setMatrixAt(i, dummy.matrix);
+  mesh.setColorAt(i, colTmp.setHex(v.color));
+}
+mesh.instanceMatrix.needsUpdate = true;
+mesh.instanceColor.needsUpdate = true;
+mesh.castShadow = true;
+mesh.receiveShadow = true;
+mesh.frustumCulled = false;
+scene.add(mesh);
+
+/* ================= Water ================= */
+const waterMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.82 });
+const waterMesh = new THREE.InstancedMesh(boxGeo, waterMat, waterVoxels.length);
+for (let i = 0; i < waterVoxels.length; i++) {
+  const v = waterVoxels[i];
+  dummy.position.set(v.x, v.y + 0.5, v.z);
+  dummy.scale.setScalar(1);
+  dummy.updateMatrix();
+  waterMesh.setMatrixAt(i, dummy.matrix);
+  waterMesh.setColorAt(i, colTmp.setHex(v.color));
+}
+waterMesh.instanceMatrix.needsUpdate = true;
+waterMesh.instanceColor.needsUpdate = true;
+waterMesh.castShadow = false;
+waterMesh.receiveShadow = false;
+waterMesh.frustumCulled = false;
+scene.add(waterMesh);
+
+/* ================= Base plane ================= */
+const base = new THREE.Mesh(
+  new THREE.PlaneGeometry(260, 260),
+  new THREE.MeshLambertMaterial({ color: 0x2f5d2a })
+);
+base.rotation.x = -Math.PI / 2;
+base.position.y = -0.06;
+base.receiveShadow = true;
+scene.add(base);
+
+/* ================= Textures ================= */
+function drawCrown(g, cx, cy, s, color) {
+  g.save();
+  g.translate(cx, cy);
+  g.scale(s, s);
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(-38, 18); g.lineTo(-38, -20); g.lineTo(-19, -2);
+  g.lineTo(0, -32); g.lineTo(19, -2); g.lineTo(38, -20);
+  g.lineTo(38, 18); g.closePath(); g.fill();
+  g.fillRect(-38, 18, 76, 9);
+  g.beginPath(); g.arc(-38, -20, 6, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(0, -31, 7, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(38, -20, 6, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+function makeBannerTexture(field, trim) {
+  const cv = document.createElement('canvas'); cv.width = 160; cv.height = 220;
+  const g = cv.getContext('2d');
+  g.fillStyle = field; g.fillRect(0, 0, 160, 220);
+  g.strokeStyle = trim; g.lineWidth = 10; g.strokeRect(7, 7, 146, 206);
+  g.fillStyle = trim; g.fillRect(7, 7, 146, 7); g.fillRect(7, 206, 146, 7);
+  drawCrown(g, 80, 100, 1.05, trim);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+function makePennantTexture(field, trim) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = field; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = trim; g.lineWidth = 8; g.strokeRect(6, 6, 244, 116);
+  g.fillStyle = trim;
+  g.beginPath();
+  g.moveTo(128, 30); g.lineTo(152, 64); g.lineTo(128, 98); g.lineTo(104, 64); g.closePath();
+  g.fill();
+  g.fillRect(20, 52, 22, 8); g.fillRect(20, 72, 22, 8);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/* ================= Waving cloth ================= */
+class WaveCloth extends THREE.Mesh {
+  constructor(geo, material, axis, speed) {
+    super(geo, material);
+    this.base = new Float32Array(geo.attributes.position.array);
+    this.axis = axis;
+    this.speed = speed;
+    this.w = geo.userData.w;
+    this.h = geo.userData.h;
+    geo.computeVertexNormals();
+    this.castShadow = false;
+  }
+  update(t) {
+    const pos = this.geometry.attributes.position;
+    const arr = pos.array;
+    for (let i = 0; i < pos.count; i++) {
+      const bx = this.base[i * 3], by = this.

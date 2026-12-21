@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tropical Pirate Cove — Voxel Art</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 24% 15%, rgba(255,244,186,0.95) 0%, rgba(255,244,186,0) 26%),
+      radial-gradient(ellipse at 50% 32%, #d9f2ff 0%, #8fd4f0 46%, #5baee0 100%);
+  }
+  canvas { display: block; position: fixed; inset: 0; }
+  .card {
+    position: fixed; z-index: 10;
+    background: rgba(12,30,38,.58); color: #eef8ff;
+    border: 1px solid rgba(255,255,255,.16); border-radius: 16px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 14px 44px rgba(8,20,30,.35);
+  }
+  #header { top: 16px; left: 16px; padding: 14px 18px 13px; max-width: 350px; }
+  #header h1 { font-size: 17px; letter-spacing: .13em; text-transform: uppercase; margin: 0 0 6px; font-weight: 800; text-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  #header h1 .accent { color: #ffd54a; }
+  #header p { margin: 0; font-size: 12px; line-height: 1.5; color: rgba(238,248,255,.85); }
+  #controls { bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+  .btn {
+    appearance: none; border: 1px solid rgba(255,255,255,.22);
+    background: rgba(16,40,52,.62); color: #eaf6ff;
+    padding: 10px 16px; border-radius: 12px; font-size: 12px; font-weight: 700;
+    letter-spacing: .12em; text-transform: uppercase; cursor: pointer;
+    transition: all .18s ease; backdrop-filter: blur(8px);
+    box-shadow: 0 8px 22px rgba(8,20,30,.3);
+  }
+  .btn:hover { transform: translateY(-1px); background: rgba(30,60,78,.75); border-color: rgba(255,213,74,.55); }
+  .btn.active { background: #ffd54a; color: #222b33; border-color: #ffd54a; }
+  #credit { bottom: 16px; left: 16px; font-size: 11px; padding: 7px 12px; letter-spacing: .05em; color: rgba(255,255,255,.75); }
+  @media (max-width: 640px) { #header { max-width: 72vw; } #credit { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="header" class="card">
+  <h1>Tropical Pirate <span class="accent">Cove</span></h1>
+  <p>A detailed voxel island — palm beach, hidden sea cave, clifftop fortress and a moored galleon. Drag to orbit, scroll to zoom, right‑drag to pan.</p>
+</div>
+<div id="credit" class="card">voxel art scene · three.js</div>
+<div id="controls">
+  <button id="spinBtn" class="btn">Auto‑spin: off</button>
+  <button id="resetBtn" class="btn">Reset view</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- seeded randomness ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rng = mulberry32(20240517);
+const rand = () => rng();
+function n2(x, y){ const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }
+
+/* ---------- palette ---------- */
+const C = {
+  sand: 0xe9d298, sandDark: 0xdabb78, sandDeep: 0xc7a96c, wetSand: 0xd8bd77,
+  floorSand: 0xd6bd7f, floorSandDark: 0xcaa96f,
+  grass: 0x3f9451, grassDark: 0x2c6e38, grassLight: 0x54b45f,
+  rock: 0x8d8178, rockDark: 0x6e6357, rockLight: 0x9d9185, rockBase: 0x4a3f36,
+  wood: 0x8a5a2e, woodDark: 0x5e3a1f, woodLight: 0xa06a3a,
+  hull: 0x38220f, hullTrim: 0xc94f38, deck: 0x9c6b3d, cream: 0xead9b0, white: 0xf6f3ec,
+  gold: 0xd9a441, goldDark: 0x8c6420, goldLight: 0xffd54a,
+  flag: 0x1b1420, stone: 0xcac0ac, stoneDark: 0xa89d88, roof: 0xc23b2e,
+  crystal: 0x51f0ff, lantern: 0xffc764,
+  shell: 0xf2a2b8, flowerPink: 0xf26d8d, rockLight2: 0x8f8578
+};
+
+/* ---------- renderer / scene / camera ---------- */
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xaadcf0, 90, 210);
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 400);
+const P0 = new THREE.Vector3(34, 26, 40);
+const T0 = new THREE.Vector3(0, 3, -1);
+camera.position.copy(P0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(T0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 10;
+controls.maxDistance = 130;
+controls.maxPolarAngle = 1.42;
+controls.autoRotateSpeed = 0.7;
+
+/* ---------- lights ---------- */
+scene.add(new THREE.HemisphereLight(0xd9f2ff, 0xf2e2b0, 0.95));
+const sunLight = new THREE.DirectionalLight(0xfff2d8, 1.55);
+sunLight.position.set(36, 44, 22);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -55; sunLight.shadow.camera.right = 55;
+sunLight.shadow.camera.top = 55; sunLight.shadow.camera.bottom = -55;
+sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 130;
+sunLight.shadow.bias = -0.0008;
+sunLight.shadow.normalBias = 0.02;
+scene.add(sunLight);
+const fill = new THREE.DirectionalLight(0xaad4ff, 0.35);
+fill.position.set(-30, 18, -30);
+scene.add(fill);
+
+/* ---------- voxel storage ---------- */
+const grid = new Map(), waterGrid = new Map(), glowGrid = new Map(), lanternGrid = new Map(), cloudItems = [];
+const keyOf = (x, y, z) => x + '|' + y + '|' + z;
+function set(x, y, z, color) { grid.set(keyOf(x, y, z), { x, y, z, color }); }
+function addWater(x, y, z) {
+  const nn = n2(x + 5, z + 11);
+  const colors = [0x2ec4b6, 0x35d0c0, 0x40cee0];
+  waterGrid.set(keyOf(x, y, z), { x, y, z, color: colors[Math.floor(nn * 3)] });
+}
+function addGlow(x, y, z, color) { glowGrid.set(keyOf(x, y, z), { x, y, z, color }); }
+function addLantern(x, y, z) { lanternGrid.set(keyOf(x, y, z), { x, y, z }); }
+
+/* ---------- world layout ---------- */
+const CLIFF = { x0: -34, x1: -10, z0: -34, z1: 8 };
+function zoneAt(x, z) {
+  if (x >= CLIFF.x0 && x <= CLIFF.x1 && z >= CLIFF.z0 && z <= CLIFF.z1) return 'cliff';
+  if (z >= 7) return 'beach';
+  return 'water';
+}
+function cliffTop(x, z) {
+  if (x >= -28 && x <= -17 && z >= -26 && z <= -21) return 11; // fortress plateau
+  const d = (8 - z) / 40;
+  let h = Math.floor(6 + d * 6);
+  if (x <= -27) h = Math.min(11, h + 1);
+  if (n2(x, z) > 0.82) h = Math.min(11, h + 1);
+  return Math.max(5, Math.min(11, h));
+}
+function cliffColor(x, y, z, top) {
+  if (y === top) return n2(x + 3, z + 7) > 0.5 ? C.grass : C.grassDark;
+  if (y <= -2) return C.rockBase;
+  const nn = n2(x + 7, z + 11);
+  if (nn > 0.74) return C.rockDark;
+  if (nn < 0.22) return C.rockLight;
+  return C.rock;
+}
+function fillGround() {
+  for (let x = -34; x <= 34; x++) for (let z = -34; z <= 34; z++) {
+    const zone = zoneAt(x, z);
+    if (zone === 'beach') {
+      const nn = n2(x, z);
+      for (let y = -4; y <= 1; y++) {
+        let color;
+        if (y < 0) color = C.sandDeep;
+        else if (z === 7) color = nn > 0.5 ? C.wetSand : C.sandDark;
+        else color = nn > 0.72 ? C.sandDark : C.sand;
+        set(x, y, z, color);
+      }
+    } else if (zone === 'cliff') {
+      const top = cliffTop(x, z);
+      for (let y = -4; y <= top; y++) set(x, y, z, cliffColor(x, y, z, top));
+    } else {
+      for (let y = -4; y <= -3; y++) set(x, y, z, n2(x, z) > 0.6 ? C.floorSandDark : C.floorSand);
+      for (let y = -2; y <= 0; y++) addWater(x, y, z);
+    }
+  }
+}
+fillGround();
+
+/* ---------- hidden sea cave (east face of the cliff) ---------- */
+const CAVE = { x0: -24, x1: -10, z0: -17, z1: -13 };
+for (let x = CAVE.x0; x <= CAVE.x1; x++) for (let z = CAVE.z0; z <= CAVE.z1; z++) {
+  for (let y = 0; y <= 2; y++) grid.delete(keyOf(x, y, z));
+}
+for (let x = CAVE.x0; x <= CAVE.x1; x++) for (let z = CAVE.z0; z <= CAVE.z1; z++) set(x, -1, z, 0x4a3f36);
+// cave treasure + crystals + hanging lantern
+for (let x = -23; x <= -22; x++) for (let z = -16; z <= -14; z++) {
+  set(x, 0, z, C.goldDark);
+  set(x, 1, z, C.gold);
+}
+addGlow(-24, 0, -17, C.crystal);
+addGlow(-24, 1, -17, C.crystal);
+addGlow(-19, 0, -16, C.crystal);
+addLantern(-10, 2, -15);
+
+/* ---------- clifftop fortress ---------- */
+(function fortress() {
+  const x0 = -28, x1 = -17, z0 = -26, z1 = -21;
+  for (let x = x0; x <= x1; x++) {
+    set(x, 12, z0, C.stoneDark); set(x, 13, z0, C.stone);
+    set(x, 12, z1, C.stoneDark); set(x, 13, z1, C.stone);
+    if (x % 2 === 0) set(x, 14, z0, C.stone);
+  }
+  for (let z = z0 + 1; z <= z1 - 1; z++) {
+    set(x0, 12, z, C.stoneDark); set(x0, 13, z, C.stone);
+    set(x1, 12, z, C.stoneDark); set(x1, 13, z, C.stone);
+  }
+  // gate
+  set(-22, 12, z1, C.flag); set(-22,

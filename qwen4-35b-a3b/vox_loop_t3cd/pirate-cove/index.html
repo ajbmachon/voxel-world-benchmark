@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tropical Pirate Cove — Voxel Art</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d2b45;}
+  canvas{display:block;}
+  #title{position:fixed;top:16px;left:20px;pointer-events:none;color:#fff;
+    font-family:Georgia,'Times New Roman',serif;text-shadow:0 2px 8px rgba(0,30,60,.7);}
+  #title h1{margin:0;font-size:26px;letter-spacing:2px;}
+  #title p{margin:4px 0 0;font-size:13px;opacity:.85;font-style:italic;}
+  #stats{position:fixed;bottom:12px;right:16px;pointer-events:none;color:rgba(255,255,255,.85);
+    font:12px/1.5 monospace;text-shadow:0 1px 4px rgba(0,0,0,.6);text-align:right;}
+  #vignette{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at center, transparent 55%, rgba(6,25,50,.35) 100%);}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="title"><h1>🏴‍☠️ Tropical Pirate Cove</h1><p>a voxel-art benchmark scene — drag to orbit, scroll to zoom</p></div>
+<div id="stats"></div>
+<div id="vignette"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================ utilities ============================ */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rand = mulberry32(20240613);
+const K = (x,y,z)=>(x+64)*16384+(y+8)*128+(z+64);
+
+/* ============================ renderer / scene ============================ */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xcfe9f6, 110, 280);
+
+/* sky gradient background */
+{
+  const cv=document.createElement('canvas');cv.width=2;cv.height=512;
+  const g=cv.getContext('2d');const gr=g.createLinearGradient(0,0,0,512);
+  gr.addColorStop(0,'#2a7de1');gr.addColorStop(0.45,'#79c7f2');
+  gr.addColorStop(0.75,'#d8f1fb');gr.addColorStop(1,'#ffe6bd');
+  g.fillStyle=gr;g.fillRect(0,0,2,512);
+  const tx=new THREE.CanvasTexture(cv);tx.colorSpace=THREE.SRGBColorSpace;
+  scene.background=tx;
+}
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.5, 600);
+camera.position.set(34,24,55);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0,7,-2);
+controls.enableDamping=true; controls.dampingFactor=0.06;
+controls.maxPolarAngle=1.48; controls.minPolarAngle=0.12;
+controls.minDistance=18; controls.maxDistance=150;
+controls.autoRotate=true; controls.autoRotateSpeed=0.5;
+controls.addEventListener('start',()=>controls.autoRotate=false);
+
+/* lights */
+scene.add(new THREE.HemisphereLight(0xbfe3ff, 0xe8d29a, 0.75));
+const sunPos=new THREE.Vector3(-95,55,-10);
+const sun=new THREE.DirectionalLight(0xfff2d8, 2.6);
+sun.position.copy(sunPos);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-80,right:80,top:80,bottom:-80,near:20,far:300});
+sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.6;
+sun.target.position.set(0,0,-5); scene.add(sun.target); scene.add(sun);
+const caveLight=new THREE.PointLight(0xff9a3c, 42, 22, 2); caveLight.position.set(8,1.6,-15.5); scene.add(caveLight);
+const pierLight=new THREE.PointLight(0xffb85c, 18, 13, 2); pierLight.position.set(-5,6.2,9); scene.add(pierLight);
+const gateLight=new THREE.PointLight(0xff8a3c, 26, 16, 2); gateLight.position.set(-20.5,22.6,-28.4); scene.add(gateLight);
+
+/* ============================ materials & baking ============================ */
+const boxGeo=new THREE.BoxGeometry(1,1,1);
+const matTerrain=new THREE.MeshStandardMaterial({roughness:0.95,metalness:0});
+const matWood   =new THREE.MeshStandardMaterial({roughness:0.85,metalness:0});
+const matWater  =new THREE.MeshStandardMaterial({transparent:true,opacity:0.74,roughness:0.18,metalness:0.08});
+const matFlag   =new THREE.MeshStandardMaterial({roughness:0.85,side:THREE.DoubleSide});
+const matGlow   =new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffa03c,emissiveIntensity:1.5,roughness:0.6});
+const matGold   =new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xa86f0a,emissiveIntensity:0.55,roughness:0.35,metalness:0.5});
+const matCloud  =new THREE.MeshStandardMaterial({roughness:1});
+
+const dummy=new THREE.Object3D(); const _c=new THREE.Color();
+function tint(hex,amt=0.07){const c=new THREE.Color(hex);c.multiplyScalar(1+(rand()-0.5)*2*amt);return c;}
+function bake(list,material,geo=boxGeo,shadow=true){
+  const mesh=new THREE.InstancedMesh(geo,material,Math.max(list.length,1));
+  mesh.count=list.length;
+  list.forEach((b,i)=>{
+    dummy.position.set(b.x,b.y,b.z);
+    dummy.scale.set(b.sx??1,b.sy??1,b.sz??1);
+    dummy.rotation.set(b.rx||0,b.ry||0,b.rz||0);
+    if(b.q)dummy.quaternion.copy(b.q);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i,dummy.matrix);
+    mesh.setColorAt(i,_c.set(b.c));
+  });
+  mesh.instanceMatrix.needsUpdate=true;
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  mesh.castShadow=shadow;mesh.receiveShadow=shadow;mesh.frustumCulled=false;
+  return mesh;
+}
+function dirQuat(ax,ay,az,bx,by,bz){
+  const d=new THREE.Vector3(bx-ax,by-ay,bz-az).normalize();
+  return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d);
+}
+function strut(list,ax,ay,az,bx,by,bz,th,color){
+  list.push({x:(ax+bx)/2,y:(ay+by)/2,z:(az+bz)/2,c:color,sx:th,sy:Math.hypot(bx-ax,by-ay,bz-az),sz:th,
+    q:dirQuat(ax,ay,az,bx,by,bz)});
+}
+
+/* ============================ terrain ============================ */
+const S=44, HN=129;
+const H=new Int8Array(HN*HN);
+const hIdx=(x,z)=>(x+64)*HN+(z+64);
+const isStair=(x,z)=>x>=-22&&x<=-19&&z>=-23&&z<=-11;
+function isCaveAir(x,y,z){
+  if(y<0||y>3)return false;
+  if(x>=4&&x<=12&&z>=-19&&z<=-13)return true;   // chamber
+  if(x>=5&&x<=11&&z>=-12&&z<=-11)return true;   // entrance tunnel
+  return false;
+}
+function noise2(x,z){const s=Math.sin(x*12.9898+z*78.233)*43758.5453;return (s-Math.floor(s))*2-1;}
+function terrainH(x,z){
+  const n=noise2(x,z);
+  let h=-2+Math.round(n*0.8);                                  // lagoon floor
+  if(z>=-11&&z<=-3&&x>=-21&&x<=23) h = z>=-4 ? 0 : 1+(n>0.4?1:0); // beach
+  if(z<=-12){                                                   // headland cliff
+    const d=-z-12;
+    h=Math.min(19, 1+Math.round(d*2.1)+(n>0?Math.min(d,2):0));
+  }
+  if(x<=-22&&z>-12&&z<=10){                                     // left jungle arm
+    const t=Math.min(-x-21,15), f=z<=3?1:Math.max(0,(10-z)/7);
+    const hh=Math.round((1+t*0.6)*f)+(n>0?1:0);
+    if(hh>h)h=hh;
+  }
+  if(x>=24&&z>-12&&z<=5){                                       // right arm
+    const t=Math.min(x-23,11), f=z<=-3?1:Math.max(0,(5-z)/8);
+    const hh=Math.round((1+t*0.5)*f)+(n>0?1:0);
+    if(hh>h)h=hh;
+  }
+  const di=Math.hypot(x-15,z-13);                               // little islet
+  if(di<4.6){const hh=Math.max(0,Math.round(2.6-di*0.55))+(n>0?1:0);if(hh>h)h=hh;}
+  if(isStair(x,z)) h=Math.min(19, 1+Math.round((-z-11)*1.5));   // fortress stairs
+  return h;
+}
+const solid=new Set(), voxels=[];
+for(let x=-S;x<=S;x++)for(let z=-S;z<=S;z++){
+  const h=terrainH(x,z); H[hIdx(x,z)]=h;
+  for(let y=-3;y<=h;y++){
+    if(isCaveAir(x,y,z))continue;
+    const k=K(x,y,z);
+    if(!solid.has(k)){solid.add(k);voxels.push(x,y,z);}
+  }
+}
+function strata(y){return tint(y%4===0?'#6f5f52':'#84715f',0.07);}
+function terrainColor(x,y,z){
+  if(isCaveAir(x+1,y,z)||isCaveAir(x-1,y,z)||isCaveAir(x,y,z+1)||isCaveAir(x,y,z-1))
+    return tint('#4e4237',0.06);
+  if(isStair(x,z)){const h=H[hIdx(x,z)];return tint(y===h?'#a8aeb6':'#878d95',0.05);}
+  const h=H[hIdx(x,z)];
+  if(h<0){
+    if(y===h)return tint(h===-1?'#e7d7a6':'#d9c48f',0.05);
+    return tint('#cdb684',0.05);
+  }
+  const onArm=(x<=-22&&z>-12)||(x>=24);
+  if(h<=2&&!onArm){
+    if(y===h)return tint(h<=0?'#e0cb96':'#f1e2b0',rand()<0.06?0.13:0.05);
+    return tint('#d8c28c',0.05);
+  }
+  if(x>=-34&&x<=-12&&z>=-44&&z<=-26&&y===h)return tint(rand()<0.5?'#a5a09a':'#98a0a8',0.05);
+  if(h>=18){
+    if(y===h)return tint(rand()<0.55?'#7cc46b':'#6ab55f',0.06);
+    return strata(y);
+  }
+  if(onArm&&h<=13){
+    if(y===h)return tint('#57b264',0.07);
+    if(y>=h-2)return tint('#7d5f41',0.06);
+    return strata(y);
+  }
+  if(y===h)return tint(rand()<0.3?'#6cb45e':'#8f7b67',0.06);
+  if(y>=h-1)return tint('#8f7b67',0.05);
+  return strata(y);
+}
+const terrainList=[];
+const openN=(x,y,z)=>!solid.has(K(x,y,z));
+for(let i=0;i<voxels.length;i+=3){
+  const x=voxels[i],y=voxels[i+1],z=voxels[i+2];
+  if(!(openN(x+1,y,z)||openN(x-1,y,z)||openN(x,y+1,z)||openN(x,y-1,z)||openN(x,y,z+1)||openN(x,y,z-1)))continue;
+  terrainList.push({x,y,z,c:terrainColor(x,y,z)});
+}
+
+/* ---- cave entrance framing + treasure chamber ---- */
+for(let x=4;x<=12;x++)for(let z=-11;z<=-13;z++)
+  terrainList.push({x,y:4,z,c:tint('#4a3b32',0.08)});           // lintel roof
+for(const x of[3,4,12,13])for(let y=2;y<=3;y++)
+  terrainList.push({x,y,z:-11,c:tint('#4a3b32',0.08)});         // door jambs
+
+/* treasure, chest, X marks, rowboat in cave */
+for(let x=6;x<=10;x++)for(let z=-18;z<=-15;z++){
+  terrainList; // (floor exists)
+  var goldList=goldList||[];
+  goldList.push({x,y:0,z,c:tint('#f4c445',0.1)});
+  if(rand()<0.72)goldList.push({x,y:1,z,c:tint('#eeb93a',0.1)});
+}
+goldList.push({x:11,y:0,z:-14,c:tint('#f4c445',0.1)},{x:5,y:0,z:-16,c:tint('#f4c445',0.1)});
+for(let x=5;x<=7;x++)terrainList.push({x,y:0,z:-13,c:tint('#6b4326',0.06)}); // chest body
+terrainList.push({x:6,y:0.1,z:-12.55,c:tint('#e0a92f',0.05),sx:2.6,sy:0.18,sz:0.14});
+terrainList.push({x:6,y:0.95,z:-13.7,c:tint('#7a5230',0.05),sx:3,sy:0.22,sz:1.05,rx:-1.05}); // open lid
+for(const [px,pz,r] of [[9.5,-11.5,0.78],[10.5,-12.5,0.78],[9.5,-12.5,-0.78],[10.5,-11.5,-0.78]])
+  terrainList.push({x:px,y:-0.42,z:pz,c:'#c8352b',sx:0.62,sy:0.1,sz:0.62,ry:r}); // the X
+for(let z=-16;z<=-18;z++){terrainList.push({x:10,y:0,z,c:tint('#6e4a2a',0.06)});
+                          terrainList.push({x:11,y:0,z,c:tint('#6e4a2a',0.06)});}
+goldList.push({x:10,y:0.55,z:-17,c:tint('#f4c445',0.08),sx:0.6,sy:0.5,sz:0.6});  // boat o' gold
+terrainList.push({x:5,y:1,z:-14,c:'#3a2c1c',sx:0.3,sy:0.9,sz:0.3}); // torch sconce
+
+/* ---- palms, grass tufts ---- */
+function palm(list,x,z,h,leanX,leanZ){
+  let px=x,pz=z;const base=H[hIdx(x,z)]+1;
+  for(let i=0;i<h;i++){
+    list.push({x:px,y:base+i,z:pz,c:tint(i%2?'#8a6a43':'#7a5a38',0.08)});
+    px+=leanX;pz+=leanZ;
+  }
+  const tx=px+leanX,ty=base+h,tz=pz+leanZ;
+  list.push({x:tx+0.4,y:ty-0.6,z:tz+0.2,c:'#4a3521',sx:0.5,sy:0.5,sz:0.5});
+  list.push({x:tx-0.3,y:ty-0.6,z:tz-0.4,c:'#4a3521',sx:0.5,sy:0.5,sz:0.5});
+  for(let f=0;f<7;f++){
+    const a=f/7*Math.PI*2+rand()*0.3,dx=Math.cos(a),dz=Math.sin(a);
+    for(let t=1;t<=5;t++)
+      list.push({x:tx+dx*t*0.85,y:ty+0.9-t*t*0.13,z:tz+dz*t*0.85,
+        c:tint(f%2?'#3f9e4d':'#57b862',0.09),sx:0.85,sy:0.7,sz:0.85});
+  }
+}
+[[-18,-8,6,0.10,0.05],[-10,-6,7,-0.08,0.12],[1,-9,6,0.05,-0.14],[10,-7,7,0.12,0.08],
+ [19,-5,5,-0.15,0.10],[-27,-3,8,0.08,0.14],[-31,3,6,-0.10,0.20],[-25,6,5,0.20,0.10],
+ [27,-4,7,0.14,0.10],[30,0,6,-0.12,0.18],[15,13,6,0.10,-0.10]]
+ .forEach(p=>palm(terrainList,p[0],p[1],p[2],p[3],p[4]));
+for(let i=0;i<350;i++){
+  const x=Math.floor(rand()*89)-44, z=Math.floor(rand()*89)-44, h=H[hIdx(x,z)];
+  if(h>=3&&h<=17&&rand()<0.25)
+    terrainList.push({x:x+rand()*0.4-0.2,y:h+0.72,z:z+rand()*0.4-0.2,
+      c:tint('#4fae57',0.12),sx:0.3,sy:0.42,sz:0.3});
+}
+
+/* ============================ water ============================ */
+const waterList=[],waterData=[];
+for(let x=-S;x<=S;x++)for(let z=-S;z<=S;z++){
+  const h=H[hIdx(x,z)];
+  if(h>=0)continue;
+  const land=n=>H[hIdx(n[0],n[1])]>=0;
+  const foam=land([x+1,z])||land([x-1,z])||land([x,z+1])||land([x,z-1]);
+  let c;
+  if(foam)c=tint('#eefdf8',0.03);
+  else if(h===-1)c=tint('#54dcc9',0.05);
+  else if(h===-2)c=tint('#25b3c8',0.05);
+  else c=tint('#1a86c4',0.05);
+  if(!foam&&rand()<0.045)c=tint('#a5f2e2',0.04);
+  waterList.push({x,y:0,z,c});
+  waterData.push({x,z,phase:rand()*Math.PI*2,amp:foam?0.17:0.08+rand()*0.05});
+}
+const waterMesh=bake(waterList,matWater,boxGeo,false);
+waterMesh.receiveShadow=false;
+scene.add(waterMesh);
+
+/* ============================ dock ============================ */
+for(let z=-5;z<=8;z++)for(let x=-6;x<=-4;x++)
+  terrainList.push({x,y:2,z,c:tint(z%2?'#9a7248':'#8a6238',0.08)});
+for(let z=7;z<=9;z++)for(let x=-7;x<=-3;x++)
+  terrainList.push({x,y:2,z,c:tint(z%2?'#9a7248':'#8a6238',0.08)});
+for(const z of[-4,-2,0,2,4,6,8])for(const x of[-6,-4,-5])
+  for(let y=1;y>=-3;y--)terrainList.push({x,y,z,c:tint(y<0?'#4a3521':'#5d4327',0.08)});
+for(const z of[7,8,9])for(const x of[-7,-3])
+  for(let y=1;y>=-3;y--)terrainList.push({x,y,z,c:tint('#5d4327',0.08)});
+for(const x of[-7,-3])terrainList.push({x,y:3,z:9,c:'#4a3521',sx:0.4,sy:1,sz:0.4});
+strut(terrainList,-7,3.6,9,-3,3.6,9,0.07,'#c9a86a');            // rope railing
+strut(terrainList,-3.4,3.1,8,-2.4,3.0,7.4,0.07,'#c9a86a');      // mooring ropes
+strut(terrainList,-3.4,3.1,5,-2.4,3.0,4.4,0.07,'#c9a86a');
+terrainList.push({x:-6,y:3,z:-1,c:tint('#8a6a43',0.06),sx:0.85,sy:0.85,sz:0.85});
+terrainList.push({x:-6,y:3.85,z:-1,c:tint('#7a5a38',0.06),sx:0.55,sy:0.55,sz:0.55});
+for(let y=3;y<=5;y++)terrainList.push({x:-5,y,z:9,c:'#4a3521',sx:0.35,sy:1,sz:0.35});
+
+/* ============================ clifftop fortress ============================ */
+const stoneA='#8d939b',stoneB='#7c828a';
+for(let x=-33;x<=-13;x++)for(let y=20;y<=23;y++){
+  if(z27(x,y))continue;
+  terrainList; // keep tree flat
+  function z27(){}
+}
+function wall(x,y,z){terrainList.push({x,y,z,c:tint(rand()<0.8?stoneA:stoneB,0.07)});}
+for(let x=-33;x<=-13;x++){
+  for(let y=20;y<=23;y++){
+    if(!(z===undefined)&&false){}
+  }
+}
+/* (rewritten cleanly below — the loop helpers live in buildFortress) */
+function buildFortress(){
+  for(let x=-33;x<=-13;x++){
+    for(let y=20;y<=23;y++){
+      const gate=(z0=-27, x>=-22&&x<=-19&&y<=22);
+      if(x>=-22&&x<=-19&&y<=22){} // gate hole on front wall only
+      wall(x,y,-43);
+      if(!(x>=-22&&x<=-19&&y<=22))wall(x,y,-27);
+    }
+  }
+  for(let z=-43;z<=-27;z++)for(let y=20;y<=23;y++){wall(-33,y,z);wall(-13,y,z);}
+  for(let x=-33;x<=-13;x+=2){wall(x,24,-43);if(!(x>=-23&&x<=-19))wall(x,24,-27);}
+  for(let z=-43;z<=-27;z+=2){wall(-33,24,z);wall(-13,24,z);}
+  /* towers */
+  const towers=[[-33,-43],[-16,-43],[-33,-30],[-16,-30]];
+  for(const[tx,tz]of towers){
+    for(let dx=0;dx<4;dx++)for(let dz=0;dz<4;dz++){
+      const edge=dx===0||dx===3||dz===0||dz===3;
+      if(!edge)continue;
+      for(let y=20;y<=27;y++){
+        let c=y===23||y===25?null:null;
+        if((dx===1||dx===2)&&(dz===0||dz===3)&&y===24)terrainList.push({x:tx+dx,y,z:tz+dz,c:'#2a2a33',sx:1,sy:1,sz:1});
+        else wall(tx+dx,y,tz+dz);
+      }
+    }
+    for(let dx=0;dx<4;dx++)for(let dz=0;dz<4;dz++){
+      const edge=dx===0||dx===3||dz===0||dz===3;
+      if(edge&&(dx+dz)%2===0)wall(tx+dx,28,tz+dz);
+    }
+  }
+  /* keep */
+  for(let x=-27;x<=-20;x++)for(let z=-39;z<=-33;z++){
+    const edge=x===-27||x===-20||z===-39||z===-33;
+    if(!edge){if(z===-39||z===-33||x===-27||x===-20)continue;continue;}
+    for(let y=20;y<=27;y++){
+      const door=(z===-33&&(x===-24||x===-23)&&y<=22);
+      if(door)continue;
+      const win=((z===-33||x===-27||x===-20)&&(y===24||y===26)&&(x+z)%3===0);
+      if(win)terrainList.push({x,y,z,c:'#2a2a33'});
+      else wall(x,y,z);
+    }
+    terrainList.push({x,y:28,z,c:tint('#6f757e',0.06)}); // roof slab
+  }
+  for(let x=-27;x<=-20;x+=2){wall(x,29,-39);wall(x,29,-33);}
+  for(let z=-39;z<=-33;z+=2){wall(-27,29,z);wall(-20,29,z);}
+  for(let y=29;y<=35;y++)terrainList.push({x:-23,y,z:-36,c:'#3a2c1c',sx:0.22,sy:1,sz:0.22});
+  for(let y=29;y<=31;y++)terrainList.push({x:-31,y,z:-28,c:'#3a2c1c',sx:0.2,sy:1,sz:0.2});
+  /* glowing windows + torches */
+  glowList.push({x:-25,y:25,z:-33.05,c:'#ffb85c',sx:0.5,sy:0.7,sz:0.5});
+  glowList.push({x:-22,y:24,z:-33.05,c:'#ffb85c',sx:0.5,sy:0.7,sz:0.5});
+  glowList.push({x:-27.05,y:24,z:-36,c:'#ffb85c',sx:0.5,sy:0.7,sz:0.5});
+  for(const tx of[-23,-18]){
+    terrainList.push({x:tx,y:22,z:-27.8,c:'#3a2c1c',sx:0.25,sy:0.8,sz:0.25});
+    glowList.push({x:tx,y:22.7,z:-27.8,c:'#ffab40',sx:0.4,sy:0.5,sz:0.4});
+  }
+  /* rampart cannons */
+  for(const cx of[-30,-26,-20]){
+    terrainList.push({x:cx,y:23.6,z:-26.9,c:'#5d4024',sx:0.5,sy:0.3,sz:0.6});
+    terrainList.push({x:cx,y:23.9,z:-26.3,c:'#23262e',sx:0.3,sy:0.3,sz:1.5});
+  }
+}
+const glowList=[];
+buildFortress();
+
+/* ============================ pirate galleon ============================ */
+const shipWood=[],shipGlow=[];
+{
+  const wood='#5b3a24',woodD='#3f2716',deckC='#c8905a',gold='#e0a92f';
+  const gunports=new Set([4,6,8,10,12]);
+  const wAt=z=>z>=15?1:2;
+  for(let z=0;z<=16;z++){
+    const w=wAt(z);
+    for(let x=-w;x<=w;x++){
+      const edge=Math.abs(x)===w;
+      if(z>=1&&Math.abs(x)<=w-1)shipWood.push({x,y:-1,z,c:tint(woodD,0.06)});
+      shipWood.push({x,y:0,z,c:tint('#4a2e1a',0.07)});
+      shipWood.push({x,y:1,z,c:edge?tint(gold,0.06):tint(wood,0.08)});
+      if(z<=2){
+        shipWood.push({x,y:2,z,c:edge?tint(wood,0.06):tint(deckC,0.07)});
+        if(z===0&&!edge)shipWood.push({x,y:3,z,c:tint(wood,0.06)});
+        if(z<=2){
+          shipWood.push({x,y:3,z,c:edge?tint(wood,0.06):tint(deckC,0.07)});
+          if(z===0)shipWood.push({x,y:4,z,c:tint(wood,0.06)});
+          if(z===0||edge){if(!(z===0&&edge&&false))shipWood.push({x,y:5,z,c:tint(wood,0.06)});}
+        }
+      }else{
+        if(edge){
+          shipWood.push({x,y:2,z,c:gunports.has(z)?'#232833':tint(wood,0.06)});
+          shipWood.push({x,y:3,z,c:tint(wood,0.06)});
+          if(z>=13)shipWood.push({x,y:4,z,c:tint(wood,0.06)});
+          if(gunports.has(z))shipWood.push({x:Math.sign(x)*2.55,y:2,z,c:'#23262e',sx:0.7,sy:0.3,sz:0.3});
+        }else shipWood.push({x,y:2,z,c:tint(deckC,0.07)});
+      }
+    }
+  }
+  for(let y=0;y<=4;y++)shipWood.push({x:0,y,z:17,c:tint(woodD,0.05)});
+  shipWood.push({x:0,y:3.4,z:17.7,c:tint(gold,0.05),sx:0.45,sy:0.45,sz:0.45});
+  strut(shipWood,0,4,17,0,6.5,21.8,0.22,'#7a5230');            // bowsprit
+  strut(shipWood,0,2.5,7,0,17,7,0.5,'#7a5230');                // main mast
+  strut(shipWood,0,2.5,12,0,14,12,0.45,'#7a5230');             // fore mast
+  strut(shipWood,0,3.5,2,0,12.5,2,0.4,'#7a5230');              // mizzen
+  shipWood.push({x:0,y:14.4,z:7,c:'#3f2716',sx:1.5,sy:0.16,sz:1.5}); // crow's nest
+  /* yards + sails */
+  const sailC='#f3ead4';
+  const yards=[[-3.4,13.2,7],[2.9,8,7],[2.8,11.6,12],[2.1,10.6,2]];
+  for(const[hw,y,z]of yards)strut(shipWood,-hw,y,z,hw,y,z,0.16,'#5d4024');
+  shipWood.push({x:0,y:11.2,z:7.18,c:tint(sailC,0.03),sx:6.2,sy:3.4,sz:0.15,rx:-0.10});
+  shipWood.push({x:0,y:6.2, z:7.18,c:tint('#efe4c8',0.03),sx:5.2,sy:3.0,sz:0.15,rx:-0.12});
+  shipWood.push({x:0,y:9.5, z:12.18,c:tint(sailC,0.03),sx:5.0,sy:3.6,sz:0.15,rx:-0.10});
+  shipWood.push({x:0,y:8.7, z:2.18, c:tint(sailC,0.03),sx:3.8,sy:3.2,sz:0.15,rx:-0.10});
+  /* rigging */
+  const rope='#3a2c1c';
+  strut(shipWood,0,16.8,7,0,6.4,21.6,0.06,rope);
+  strut(shipWood,0,16.8,7,0,12.3,2.3,0.06,rope);
+  strut(shipWood,0,16.8,7,0,5.3,0.4,0.06,rope);
+  strut(shipWood,0,13.8,12,0,4.3,16.8,0.06,rope);
+  strut(shipWood,0,12.3,2,0,5.3,0.3,0.06,rope);
+  for(const s of[-1,1]){
+    strut(shipWood,s*0.25,13.5,7,s*1.9,3.2,6,0.05,rope);
+    strut(shipWood,s*0.25,13.5,7,s*1.9,3.2,8,0.05,rope);
+  }
+  /* stern lanterns, helm, mooring rope to shore */
+  for(const s of[-1,1])shipGlow.push({x:s,y:5.7,z:0,c:'#ffcf6e',sx:0.35,sy:0.4,sz:0.35});
+  shipWood.push({x:0,y:3.9,z:0.7,c:'#3f2716',sx:0.45,sy:0.8,sz:0.45});
+  strut(shipWood,0.8,3.2,-0.2,1.5,0.9,-3.2,0.07,'#c9a86a');
+}
+const shipOuter=new THREE.Group();shipOuter.position.set(0,0,8.5);
+const shipInner=new THREE.Group();shipInner.position.z=-8.5;
+shipOuter.add(shipInner);
+shipInner.add(bake(shipWood,matWood));
+shipInner.add(bake(shipGlow,matGlow));
+{
+  const wheel=new THREE.Mesh(new THREE.TorusGeometry(0.38,0.07,6,12),
+    new THREE.MeshStandardMaterial({color:0x5d4024,roughness:0.8}));
+  wheel.position.set(0,4.5,0.5);wheel.castShadow=true;shipInner.add(wheel);
+}
+scene.add(shipOuter);
+
+/* ============================ flags ============================ */
+const flags=[];
+function buildFlag(px,py,pz,cols,rows,base,parent){
+  const list=[],items=[];
+  for(let c=0;c<cols;c++)for(let r=0;r<rows;r++){
+    let col=base;
+    if(base==='#1c1c22'){
+      if(c===Math.floor(cols/2)&&r===1)col='#f2f2f2';
+      if(r===rows-1&&(c===Math.floor(cols/2)-1||c===Math.floor(cols/2)+1))col='#e0e0e0';
+    }
+    const it={bx:px+c*0.62+0.31,by:py-r*0.62,bz:pz,sx:0.62,sy:0.62,sz:0.13,
+      c:col,phase:rand()*6.28,ci:c};
+    list.push({x:it.bx,y:it.by,z:it.bz,c:it.c,sx:it.sx,sy:it.sy,sz:it.sz});
+    items.push(it);
+  }
+  const mesh=bake(list,matFlag,boxGeo,false);
+  (parent||scene).add(mesh);
+  flags.push({mesh,items,cols});
+}
+buildFlag(-22.7,34.4,-36,5,3,'#1c1c22');   // fortress keep — Jolly Roger
+buildFlag(-30.7,30.6,-28,3,2,'#d33b2f');   // tower pennant
+buildFlag(0,17.3,7,5,1,'#c8352b',shipInner);        // ship pennant
+buildFlag(0,12.9,2,3,2,'#1c1c22',shipInner);        // ship stern flag
+
+/* ============================ cave glow & treasure ============================ */
+scene.add(bake(goldList,matGold));
+glowList.push({x:5,y:1.8,z:-14,c:'#ffab40',sx:0.3,sy:0.4,sz:0.3});
+scene.add(bake(glowList,matGlow));
+
+/* ============================ beach props ============================ */
+terrainList.push({x:-16,y:2.5,z:-9,c:'#4a3521',sx:0.3,sy:3,sz:0.3});            // sign post
+terrainList.push({x:-16,y:3.6,z:-9,c:tint('#8a6a43',0.05),sx:1.7,sy:0.9,sz:0.16});
+terrainList.push({x:-16,y:3.6,z:-8.88,c:'#c8352b',sx:0.9,sy:0.14,sz:0.1,rz:0.8});
+terrainList.push({x:-16,y:3.6,z:-8.88,c:'#c8352b',sx:0.9,sy:0.14,sz:0.1,rz:-0.8});
+terrainList.push({x:-13,y:1.8,z:-6.2,c:'#6b4326',sx:0.7,sy:0.6,sz:1.1});        // beached cannon
+terrainList.push({x:-13,y:2.1,z:-5.5,c:'#23262e',sx:0.32,sy:0.32,sz:1.5});
+terrainList.push({x:4,y:1.6,z:-7.5,c:tint('#8a7358',0.06),sx:2.2,sy:0.35,sz:0.35,ry:0.5});
+terrainList.push({x:18,y:1.6,z:-9.5,c:tint('#8a7358',0.06),sx:2.0,sy:0.3,sz:0.3,ry:-0.9});
+for(const[rx,rz,rs]of[[-20,-2,0.7],[-19.4,-1.6,0.45],[22,-2.4,0.8],[22.7,-1.9,0.4]])
+  terrainList.push({x:rx,y:0.7,z:rz,c:tint('#8d939b',0.08),sx:rs,sy:rs,sz:rs});
+terrainList.push({x:6,y:0.56,z:-3.3,c:'#e8763c',sx:0.4,sy:0.07,sz:0.4,ry:0.4}); // starfish
+terrainList.push({x:12,y:0.56,z:-3.6,c:'#f5efe2',sx:0.22,sy:0.1,sz:0.22});      // shells
+terrainList.push({x:-8,y:0.56,z:-3.2,c:'#f0d9c0',sx:0.2,sy:0.1,sz:0.2});
+for(let z=-6;z<=-4;z++){terrainList.push({x:7,y:1,z:z,c:tint('#6e4a2a',0.06)});
+  terrainList.push({x:8,y:1,z:z,c:tint('#6e4a2a',0.06)});
+  terrainList.push({x:9,y:1,z:z,c:tint('#6e4a2a',0.06)});}
+for(const x of[7,9])for(let z=-6;z<=-4;z++)terrainList.push({x,y:2,z,c:tint('#7a5230',0.06)});
+terrainList.push({x:8,y:2,z:-6,c:tint('#7a5230',0.06)},{x:8,y:2,z:-4,c:tint('#7a5230',0.06)});
+
+/* barrels & rope coil (cylinders) */
+const barrelGeo=new THREE.CylinderGeometry(0.42,0.42,0.95,10);
+const barrels=bake([
+  {x:-4,y:3.05,z:3,c:'#7a5230'},
+  {x:-4.9,y:3.05,z:4.6,c:'#6e4a2a'},
+],barrelGeo,matWood);
+scene.add(barrels);
+const coil=bake([{x:-5,y:2.62,z:7,c:'#c9a86a'}],
+  new THREE.CylinderGeometry(0.45,0.5,0.16,10),matWood);
+scene.add(coil);
+scene.add(bake(terrainList,matTerrain));
+
+/* ============================ sun disc & glow ============================ */
+{
+  const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(5.5,20,20),
+    new THREE.MeshBasicMaterial({color:0xfff6c8}));
+  sunMesh.position.copy(sunPos);scene.add(sunMesh);
+  const cv=document.createElement('canvas');cv.width=cv.height=128;
+  const g=cv.getContext('2d');
+  const gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,244,200,1)');gr.addColorStop(0.25,'rgba(255,220,140,0.55)');
+  gr.addColorStop(1,'rgba(255,200,120,0)');
+  g.fillStyle=gr;g.fillRect(0,0,128,128);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),
+    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+  sp.scale.set(60,60,1);sp.position.copy(sunPos);scene.add(sp);
+}
+
+/* ============================ clouds ============================ */
+const clouds=[];
+function makeCloud(x,y,z,s){
+  const list=[];const n=14+Math.floor(rand()*10);
+  for(let i=0;i<n;i++)
+    list.push({x:(rand()-0.5)*9*s,y:(rand()-0.5)*2.2*s,z:(rand()-0.5)*4.5*s,
+      c:tint('#ffffff',0.04),sx:(1.2+rand()*2.2)*s,sy:(0.7+rand()*0.9)*s,sz:(1+rand()*1.8)*s});
+  const g=new THREE.Group();g.add(bake(list,matCloud));
+  g.position.set(x,y,z);g.userData={baseX:x,speed:0.5+rand()*0.9};
+  scene.add(g);clouds.push(g);
+}
+[[-40,34,-30,1.4],[10,38,-50,1.8],[45,32,10,1.1],[-20,41,25,1.5],[55,36,-20,1.3],[-55,33,45,1.2]]
+  .forEach(c=>makeCloud(...c));
+
+/* ============================ birds ============================ */
+const birdMat=new THREE.MeshBasicMaterial({color:0x333a45});
+const birds=[];
+for(const[r,y,s,o]of[[30,26,0.14,0],[36,29,0.11,2.1],[24,23,0.17,4.2]]){
+  const g=new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.9,0.22,0.28),birdMat));
+  const wgL=new THREE.BoxGeometry(0.5,0.06,1.1);wgL.translate(0,0,0.62);
+  const wgR=new THREE.BoxGeometry(0.5,0.06,1.1);wgR.translate(0,0,-0.62);
+  const wl=new THREE.Mesh(wgL,birdMat),wr=new THREE.Mesh(wgR,birdMat);
+  g.add(wl);g.add(wr);scene.add(g);
+  birds.push({g,wl,wr,r,y,s
