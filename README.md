@@ -8,22 +8,40 @@ my DGX Spark fleet and Mac.
 
 Every scene is a single self-contained HTML file (needs internet only for the Three.js CDN).
 The landing page at [`index.html`](index.html) is a filterable gallery — filter by **model**, **world**,
-**standard vs looped**, **status**, free-text search, and sort by tokens; the status filter defaults to
-working + repaired (pick "all runs (incl. broken)" to see failed generations). The same data is in
+**standard vs looped**, **reasoning effort** (`medium` / `high` / `xhigh`), **status**, free-text search,
+and sort by tokens, reasoning effort, model or world. Each card shows the reasoning setting used
+(effort + thinking budget where recorded). The status filter defaults to working + repaired
+(pick "all runs (incl. broken)" to see failed generations). The same data is in
 [`data/results.json`](data/results.json).
 
 ## What ran
 
 | Model | Hardware | Variants | Runs | Loads clean |
 |---|---|---|---|---:|
-| **DeepSeek-V4.1-Flash-1214** | 2× DGX Spark (TensorFold, 256k ctx) | standard | 8 worlds | 8/8 |
-| **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | 1× DGX Spark (8 streams, 320k ctx) | medium & xhigh reasoning effort | pirate-cove, alpine-village × 2 efforts | 4/4 (1 repaired) |
+| **DeepSeek-V4.1-Flash-1214** | 2× DGX Spark (TensorFold, 256k ctx) | standard (reasoning effort not recorded) | 8 worlds | 8/8 |
+| **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | 1× DGX Spark (8 streams, 320k ctx) | thinking on: medium & xhigh effort, thinking budget 24,576 | 8 worlds × 2 efforts (in progress) | — |
 | **Qwen4 35B-A3B** | Mac (Sushi STQ, MLX) | standard vs loop ×3 (plus high effort, thinking-cap, CD variants) | 15 | 7/15 |
 | **Qwen3.8-Flash-Next** | 2× DGX Spark (TensorFold) | standard vs loop ×4 (4-pass adapter) | 5 | 1/5 (+1 repaired) |
 | **Inkling 2 Mini** | Mac (mtplx) | high & xhigh effort, never looped | 4 | 1/4 |
 
 "Loads clean" = Playwright Chromium loaded the page with zero console/page errors and a non-blank canvas
 (repaired copies count in the clean column and are marked `repaired` below).
+
+### Reasoning settings per arm
+
+| Arm | `reasoning_effort` | `thinking_budget` | Max output tokens |
+|---|---|---:|---:|
+| `*_med` (Qwen4 stock / loop ×3, medium) | medium | 0 (uncapped) | 65,536 |
+| `spark_stock`, `spark_loop4` (Qwen3.8) | high | 32,768 (bench default) | 65,536 |
+| `vox_stock_t1`, `vox_loop_t3`, `vox_loop_t3cd` (Qwen4) | xhigh | 32,768 (bench default) | 65,536 |
+| `vox_loop_t3_high` (Qwen4 loop ×3, high) | high | 32,768 | 65,536 |
+| `vox_loop_t3cap` (Qwen4 loop ×3 + thinking cap) | xhigh | 24,576 | 65,536 |
+| `inkling_high` | high | 0 (uncapped — Inkling ignores the cap anyway) | 65,536 |
+| `inkling_xhigh` | xhigh | 32,768 | 65,536 |
+| Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
+| DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
+
+`--effort` maps to `reasoning_effort`; `--think N` caps reasoning tokens (0 = uncapped, bench default 32,768).
 
 ## Standard vs looped
 
@@ -79,7 +97,7 @@ Hand-repaired copies where the original failed verification; each card shows the
 
 ```
 index.html                          filterable gallery (data inlined + data/results.json)
-data/results.json                   every run: model, host, mode, arm, world, status, metrics, links
+data/results.json                   every run: model, host, mode, arm, effort, think, world, status, metrics, links
 deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
 muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
 qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
@@ -93,8 +111,9 @@ prompts/                            the 8 benchmark prompts, verbatim upstream
 
 1. Drop the artifact under the model's directory and a screenshot next to it.
 2. Append one object to the `ENTRIES` list in the builder (or to `data/results.json`) with `model`, `host`,
-   `mode` (`standard`/`looped`), `arm`, `world`, `status` (`working`/`repaired`/`broken`), metrics, `href`, `thumb`.
-3. Regenerate `index.html` and push — the gallery picks up any new model, world or arm in its filters automatically.
+   `mode` (`standard`/`looped`), `arm`, `effort`, `think`, `world`, `status` (`working`/`repaired`/`broken`),
+   metrics, `href`, `thumb`.
+3. Regenerate `index.html` and push — the gallery picks up new model, world, arm and reasoning values in its filters automatically.
 
 ## License
 

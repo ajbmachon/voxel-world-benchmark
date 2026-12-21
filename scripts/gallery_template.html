@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voxel Worlds — 8-World Voxel Art Benchmark across local models</title>
+<style>
+  :root{
+    --bg:#070a12; --bg-2:#0c1120; --card:rgba(18,24,40,.72); --card-solid:#121828;
+    --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.14);
+    --txt:#eef2f9; --sub:#94a0b8; --accent:#6ea8ff; --accent-2:#a78bfa;
+    --ok:#3fb950; --warn:#e3b341; --bad:#ff6b6b;
+    --radius:16px; --ease:cubic-bezier(.2,.8,.2,1);
+  }
+  @media (prefers-color-scheme:light){
+    :root{
+      --bg:#f4f6fb; --bg-2:#e9edf7; --card:rgba(255,255,255,.78); --card-solid:#ffffff;
+      --line:rgba(15,23,42,.08); --line-2:rgba(15,23,42,.16);
+      --txt:#0f172a; --sub:#5a6680; --accent:#2563eb; --accent-2:#7c3aed;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--txt);
+    font:15px/1.55 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  /* ambient animated background */
+  .bg{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+  .bg::before,.bg::after{content:"";position:absolute;width:60vw;height:60vw;border-radius:50%;filter:blur(90px);opacity:.35}
+  .bg::before{top:-25vw;left:-10vw;background:radial-gradient(circle at 30% 30%,var(--accent),transparent 62%);animation:float1 22s var(--ease) infinite alternate}
+  .bg::after{bottom:-30vw;right:-12vw;background:radial-gradient(circle at 70% 70%,var(--accent-2),transparent 62%);animation:float2 26s var(--ease) infinite alternate}
+  .bg span{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:26px 26px;opacity:.5}
+  @media (prefers-color-scheme:light){.bg::before,.bg::after{opacity:.22}.bg span{background-image:radial-gradient(rgba(15,23,42,.06) 1px,transparent 1px)}}
+  @keyframes float1{to{transform:translate(12vw,10vw) scale(1.15)}}
+  @keyframes float2{to{transform:translate(-10vw,-8vw) scale(1.1)}}
+  @media (prefers-reduced-motion:reduce){.bg::before,.bg::after{animation:none}*{animation-duration:.001s!important;transition-duration:.001s!important}}
+
+  header{max-width:1280px;margin:0 auto;padding:56px 28px 10px}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;color:var(--sub);border:1px solid var(--line-2);padding:5px 12px;border-radius:999px;background:var(--card);backdrop-filter:blur(10px)}
+  .eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(63,185,80,.2);animation:pulse 2.4s infinite}
+  @keyframes pulse{50%{opacity:.4}}
+  h1{font-size:clamp(2rem,4.5vw,3.1rem);line-height:1.08;margin:18px 0 12px;letter-spacing:-.03em;font-weight:750;
+     background:linear-gradient(100deg,var(--txt) 20%,var(--accent) 55%,var(--accent-2) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lede{color:var(--sub);max-width:860px;margin:0;font-size:1.02rem}
+  .lede a{color:var(--accent);text-decoration:none;border-bottom:1px dashed color-mix(in srgb,var(--accent) 45%,transparent)}
+  .lede a:hover{border-bottom-style:solid}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+  .stat{display:flex;align-items:baseline;gap:7px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);backdrop-filter:blur(10px)}
+  .stat b{font-size:1.05rem;font-variant-numeric:tabular-nums}
+  .stat span{color:var(--sub);font-size:.78rem}
+
+  main{max-width:1280px;margin:0 auto;padding:0 28px 80px}
+
+  /* toolbar */
+  .toolbar{position:sticky;top:12px;z-index:10;margin-top:28px;padding:14px;border-radius:18px;
+    background:color-mix(in srgb,var(--card-solid) 72%,transparent);border:1px solid var(--line-2);
+    backdrop-filter:blur(18px) saturate(140%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+  @media (prefers-color-scheme:light){.toolbar{box-shadow:0 10px 30px rgba(15,23,42,.08)}}
+  .controls{display:grid;grid-template-columns:minmax(220px,1.5fr) repeat(5,minmax(0,1fr)) auto;gap:10px;align-items:end}
+  @media (max-width:1080px){.controls{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
+  @media (max-width:640px){.controls{grid-template-columns:1fr}}
+  .field{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .field label{font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:var(--sub);padding-left:2px;font-weight:600}
+  .control{
+    width:100%;appearance:none;-webkit-appearance:none;background:var(--card-solid);color:var(--txt);
+    border:1px solid var(--line-2);border-radius:10px;padding:9px 34px 9px 11px;font:inherit;font-size:.86rem;
+    transition:border-color .18s,box-shadow .18s,background .18s;cursor:pointer;outline:none;
+  }
+  input.control{cursor:text;padding-right:11px}
+  .control:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line-2))}
+  .control:focus-visible,.control:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+  select.control{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238b98a5' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+  input[type=search]::placeholder{color:var(--sub);opacity:.8}
+  .reset{align-self:end;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line-2);background:transparent;color:var(--sub);font:inherit;font-size:.82rem;cursor:pointer;transition:all .18s;white-space:nowrap}
+  .reset:hover:not(:disabled){color:var(--txt);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+  .reset:disabled{opacity:.35;cursor:default}
+  .statusline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 4px;padding:10px 4px 0;color:var(--sub);font-size:.82rem}
+  .statusleft{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+  select.mini{width:auto;padding:4px 26px 4px 8px;font-size:.76rem;border-radius:8px;background-position:right 8px center}
+  .statusline b{color:var(--txt);font-variant-numeric:tabular-nums}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-size:.7rem;padding:3px 9px;border-radius:999px;border:1px solid var(--line-2);color:var(--sub)}
+  .chip.on{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+
+  /* grid + cards */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px;margin-top:22px}
+  .card{position:relative;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    overflow:hidden;text-decoration:none;color:inherit;backdrop-filter:blur(8px);
+    transition:transform .3s var(--ease),border-color .3s,box-shadow .3s;
+    animation:rise .5s var(--ease) both;animation-delay:calc(var(--i,0)*22ms);
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+  .card:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--accent) 60%,var(--line-2));box-shadow:0 18px 46px -18px color-mix(in srgb,var(--accent) 45%,rgba(0,0,0,.5))}
+  .thumb{position:relative;aspect-ratio:16/10;background:#05070d;overflow:hidden}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s var(--ease),filter .4s}
+  .card:hover .thumb img{transform:scale(1.06)}
+  .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(5,7,13,.55),transparent 45%);opacity:.8}
+  .nothumb{aspect-ratio:16/10;display:grid;place-items:center;padding:18px;text-align:center;color:var(--bad);background:repeating-linear-gradient(135deg,rgba(255,107,107,.06) 0 10px,transparent 10px 20px);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+  .body{padding:14px 15px 15px;display:flex;flex-direction:column;gap:8px;flex:1}
+  .body h3{margin:0;font-size:1.02rem;font-weight:650;letter-spacing:-.01em}
+  .badges{display:flex;flex-wrap:wrap;gap:5px}
+  .b{display:inline-flex;align-items:center;gap:4px;font-size:.68rem;letter-spacing:.02em;border:1px solid var(--line-2);border-radius:999px;padding:2px 8px;color:var(--sub);background:color-mix(in srgb,var(--card-solid) 60%,transparent);white-space:nowrap}
+  .b.model{color:var(--txt);border-color:color-mix(in srgb,var(--accent) 35%,var(--line-2))}
+  .b.loop{color:#c9a7ff;border-color:#6d4fc0;background:rgba(124,58,237,.12)}
+  .b.stock{color:#8fd6ff;border-color:#2f6a8c;background:rgba(56,189,248,.08)}
+  .b.eff{color:#ffd08a;border-color:#7a5a22;background:rgba(227,179,65,.08)}
+  .b.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 55%,transparent)}
+  .b.rep{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent)}
+  .b.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
+  .meta{margin:0;color:var(--sub);font-size:.79rem;font-variant-numeric:tabular-nums;line-height:1.45}
+  .host{color:var(--sub);font-size:.76rem;opacity:.85}
+  .fixbox{border-left:2px solid var(--warn);padding:5px 9px;color:#e8cd86;font-size:.75rem;background:rgba(227,179,65,.07);border-radius:5px}
+  .fixbox.bad{border-color:var(--bad);color:#ff9c9c;background:rgba(255,107,107,.07)}
+  .open{margin-top:auto;padding-top:6px;color:var(--accent);font-size:.8rem;font-weight:550;display:inline-flex;align-items:center;gap:5px}
+  .open::after{content:"→";transition:transform .25s var(--ease)}
+  .card:hover .open::after{transform:translateX(4px)}
+  .empty{grid-column:1/-1;text-align:center;padding:70px 20px;color:var(--sub);border:1px dashed var(--line-2);border-radius:var(--radius);font-size:.95rem}
+  footer{max-width:1280px;margin:0 auto;padding:28px;color:var(--sub);font-size:.8rem}
+  footer a{color:var(--accent)}
+  ::selection{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+</style>
+</head>
+<body>
+<div class="bg"><span></span></div>
+<header>
+  <span class="eyebrow"><i></i> 8-World Voxel Art Benchmark</span>
+  <h1>Voxel Worlds on DGX Spark&nbsp;&amp;&nbsp;Mac</h1>
+  <p class="lede">Self-contained Three.js voxel worlds produced by local models from the
+  <a href="https://github.com/ivanfioravanti/8-world-voxel-benchmark">8-World Voxel Art Benchmark</a> prompts.
+  Standard vs looped runs across DeepSeek-V4.1-Flash-1214, Muse-Glimmer-1.5, Qwen4 35B-A3B, Qwen3.8-Flash-Next
+  and Inkling 2 Mini. Click any card to open the live world.</p>
+  <div class="stats">
+    <div class="stat"><b id="s-runs">—</b><span>runs</span></div>
+    <div class="stat"><b id="s-models">—</b><span>models</span></div>
+    <div class="stat"><b id="s-worlds">—</b><span>worlds</span></div>
+    <div class="stat"><b id="s-ok">—</b><span>load clean</span></div>
+  </div>
+</header>
+<main>
+  <div class="toolbar" role="search">
+    <div class="controls">
+      <div class="field"><label for="fq">Search</label><input class="control" type="search" id="fq" placeholder="arm, world, host, model…" autocomplete="off"></div>
+      <div class="field"><label for="fm">Model</label><select class="control" id="fm"><option value="">All models</option></select></div>
+      <div class="field"><label for="fw">World</label><select class="control" id="fw"><option value="">All worlds</option></select></div>
+      <div class="field"><label for="fmode">Mode</label><select class="control" id="fmode"><option value="">All modes</option><option value="standard">Standard</option><option value="looped">Looped</option></select></div>
+      <div class="field"><label for="feff">Reasoning</label><select class="control" id="feff"><option value="">Any effort</option></select></div>
+      <div class="field"><label for="fs">Status</label><select class="control" id="fs"><option value="valid">Working + repaired</option><option value="working">Working only</option><option value="repaired">Repaired only</option><option value="broken">Broken only</option><option value="">All runs</option></select></div>
+    </div>
+    <div class="statusline">
+      <span class="statusleft">
+        <b id="count">—</b> runs match
+        <span>· sorted by</span>
+        <select class="control mini" id="sort" aria-label="Sort by">
+          <option value="model">model</option>
+          <option value="tokens-desc">tokens ↓</option>
+          <option value="tokens-asc">tokens ↑</option>
+          <option value="reasoning">reasoning effort</option>
+          <option value="world">world</option>
+        </select>
+        <button class="reset" id="reset" type="button" disabled>Reset filters</button>
+      </span>
+      <span class="chips" id="activechips"></span>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+<footer>
+  Generated with Hermes Agent · verified in Playwright Chromium · MIT license (prompts belong to the upstream benchmark).
+  Results data: <a href="data/results.json">data/results.json</a>.
+</footer>
+<script>
+const DATA = __DATA__;
+const fmt = n => n == null ? '' : Number(n).toLocaleString('en-US');
+const $ = id => document.getElementById(id);
+const grid=$('grid'), fm=$('fm'), fw=$('fw'), fmode=$('fmode'), feff=$('feff'), fs=$('fs'), fq=$('fq'), reset=$('reset');
+const countEl=$('count'), activechips=$('activechips');
+let sortBy='model';
+
+const uniq = key => [...new Set(DATA.map(d => d[key]).filter(Boolean))].sort();
+uniq('model').forEach(m => fm.add(new Option(m, m)));
+const worldTitle = w => (DATA.find(d => d.world === w) || {}).world_title || w;
+uniq('world').forEach(w => fw.add(new Option(worldTitle(w), w)));
+['medium','high','xhigh','unrecorded'].forEach(e => { if (DATA.some(d => d.effort === e)) feff.add(new Option(e, e)); });
+
+$('sort').addEventListener('change', e => { sortBy = e.target.value; render(); });
+// stats header
+$('s-runs').textContent = DATA.length;
+$('s-models').textContent = uniq('model').length;
+$('s-worlds').textContent = uniq('world').length;
+$('s-ok').textContent = DATA.filter(d => d.status !== 'broken').length + '/' + DATA.length;
+
+function metaLine(d){
+  const bits=[];
+  if (d.tokens!=null) bits.push(fmt(d.tokens)+' tok');
+  if (d.reasoning!=null) bits.push(fmt(d.reasoning)+' reasoning');
+  if (d.wall_s!=null) bits.push(Math.round(d.wall_s)+' s');
+  if (d.voxels) bits.push(fmt(d.voxels)+' voxels');
+  if (d.colours!=null) bits.push(d.colours+' colours');
+  return bits.join(' · ');
+}
+function effLabel(d){
+  if (!d.effort) return 'reasoning n/a';
+  let s = d.effort;
+  if (d.think!=null) s += ' · think ' + fmt(d.think) + (d.think===0 ? ' uncapped' : '');
+  return s;
+}
+function isFiltered(){ return fm.value||fw.value||fmode.value||feff.value||fs.value!=='valid'||fq.value.trim()||sortBy!=='model'; }
+function render(){
+  reset.disabled = !isFiltered();
+  let rows = DATA.slice();
+  const q = fq.value.trim().toLowerCase();
+  rows = rows.filter(d => {
+    if (fm.value && d.model!==fm.value) return false;
+    if (fw.value && d.world!==fw.value) return false;
+    if (fmode.value && d.mode!==fmode.value) return false;
+    if (feff.value && d.effort!==feff.value) return false;
+    if (fs.value) {
+      if (fs.value==='valid') { if (d.status==='broken') return false; }
+      else if (d.status!==fs.value) return false;
+    }
+    if (q && !(d.id+' '+d.arm+' '+d.world_title+' '+d.world+' '+d.model+' '+d.host+' '+d.mode+' '+(d.effort||'')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const effOrder={medium:1,high:2,xhigh:3,unrecorded:4};
+  if (sortBy==='model') rows.sort((a,b)=>a.model.localeCompare(b.model)||a.world.localeCompare(b.world));
+  else if (sortBy==='world') rows.sort((a,b)=>(a.world_title||a.world).localeCompare(b.world_title||b.world));
+  else if (sortBy==='tokens-desc') rows.sort((a,b)=>(b.tokens||0)-(a.tokens||0));
+  else if (sortBy==='tokens-asc') rows.sort((a,b)=>(a.tokens??Infinity)-(b.tokens??Infinity));
+  else if (sortBy==='reasoning') rows.sort((a,b)=>(effOrder[a.effort]||9)-(effOrder[b.effort]||9)||a.model.localeCompare(b.model));
+
+  // active filter chips
+  activechips.innerHTML='';
+  const chip = (label)=>{ const s=document.createElement('span'); s.className='chip on'; s.textContent=label; activechips.appendChild(s); };
+  if (fm.value) chip(fm.value); if (fw.value) chip(worldTitle(fw.value)); if (fmode.value) chip(fmode.value);
+  if (feff.value) chip('reasoning '+feff.value); if (fs.value!=='valid') chip(fs.value?fs.value:'all runs'); if (q) chip('"'+fq.value.trim()+'"');
+
+  countEl.textContent = rows.length + ' of ' + DATA.length;
+  grid.innerHTML='';
+  if (!rows.length) { grid.innerHTML='<div class="empty">No runs match these filters — try clearing a few.</div>'; return; }
+  rows.forEach((d,idx) => {
+    const a=document.createElement('a'); a.className='card'; a.href=d.href; a.style.setProperty('--i', idx);
+    const stMap={working:'ok',repaired:'rep',broken:'bad'}, stLabel={working:'working',repaired:'repaired',broken:'broken'};
+    const modeBadge = d.mode==='looped' ? '<span class="b loop">looped</span>' : '<span class="b stock">standard</span>';
+    const thumb = (d.status!=='broken' && d.thumb)
+      ? `<div class="thumb"><img src="${d.thumb}" alt="" loading="lazy"></div>`
+      : `<div class="nothumb">${(d.fix||'page did not render').replace(/</g,'&lt;')}</div>`;
+    const fixHtml = d.fix ? `<div class="fixbox ${d.status==='broken'?'bad':''}">${d.status==='repaired'?'fix: ':''}${d.fix.replace(/</g,'&lt;')}</div>` : '';
+    a.innerHTML = thumb + `<div class="body">
+      <h3>${d.world_title||d.world}</h3>
+      <div class="badges">
+        <span class="b model">${d.model}</span>${modeBadge}
+        <span class="b eff">${effLabel(d)}</span>
+        <span class="b ${stMap[d.status]||''}">${stLabel[d.status]||d.status}</span>
+      </div>
+      <p class="meta">${metaLine(d)}</p>
+      <p class="host">${d.arm} · ${d.host}</p>
+      ${fixHtml}
+      <span class="open">open this world</span>
+    </div>`;
+    grid.appendChild(a);
+  });
+}
+[fm,fw,fmode,feff,fs].forEach(el=>el.addEventListener('change',render));
+fq.addEventListener('input',render);
+reset.addEventListener('click',()=>{fm.value='';fw.value='';fmode.value='';feff.value='';fs.value='valid';fq.value='';sortBy='model'; $('sort').value='model'; render();});
+render();
+</script>
+</body>
+</html>
