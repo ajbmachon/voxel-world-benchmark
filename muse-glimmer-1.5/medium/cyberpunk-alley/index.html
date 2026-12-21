@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON NOODLES — Rainy Cyberpunk Voxel Alley</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{overflow:hidden;background:#05060f;font-family:'Segoe UI',system-ui,sans-serif;color:#fff}
+  #ui{position:fixed;top:18px;left:18px;z-index:10;pointer-events:none;text-shadow:0 0 18px #ff2d95}
+  #ui h1{font-size:32px;letter-spacing:4px;font-weight:900;line-height:1}
+  #ui h1 span{color:#00e5ff;text-shadow:0 0 18px #00e5ff}
+  #ui p{margin-top:6px;font-size:13px;letter-spacing:2px;color:#ffd166;text-shadow:0 0 12px #ff9e00}
+  #ui small{display:block;margin-top:8px;color:#c8d6ff;letter-spacing:1px;opacity:.85}
+  #panel{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  button{pointer-events:auto;cursor:pointer;border:1px solid #00e5ff;background:rgba(0,20,40,.75);color:#aef;color:#aef;
+    padding:10px 18px;border-radius:30px;letter-spacing:1px;font-weight:700;backdrop-filter:blur(8px);transition:.2s}
+  button:hover{background:#00e5ff;color:#001018;box-shadow:0 0 24px #00e5ff}
+  button.pink{border-color:#ff2d95;color:#ffb3d9}
+  button.pink:hover{background:#ff2d95;color:#fff;box-shadow:0 0 24px #ff2d95}
+  #legend{position:fixed;right:18px;top:18px;z-index:10;background:rgba(5,5,20,.6);border:1px solid rgba(0,229,255,.4);
+    padding:12px 14px;border-radius:12px;font-size:12px;line-height:1.8;backdrop-filter:blur(8px)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;box-shadow:0 0 10px currentColor}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#05060f;z-index:20;font-size:20px;letter-spacing:4px;color:#00e5ff}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="loading">LOADING NEON ALLEY...</div>
+<div id="ui">
+  <h1>NEON <span>NOODLES</span></h1>
+  <p>雨のサイバーパンク • RAINY ALLEY • EST. 2087</p>
+  <small>DRAG orbit &nbsp;•&nbsp; SCROLL zoom &nbsp;•&nbsp; RIGHT-DRAG pan</small>
+</div>
+<div id="legend">
+  <div><span class="dot" style="background:#ff2d95;color:#ff2d95"></span> Neon Pink</div>
+  <div><span class="dot" style="background:#00e5ff;color:#00e5ff"></span> Cyan Sign</div>
+  <div><span class="dot" style="background:#ffd166;color:#ffd166"></span> Shop Warm Light</div>
+  <div><span class="dot" style="background:#b388ff;color:#b388ff"></span> Holo Purple</div>
+</div>
+<div id="panel">
+  <button onclick="setView('hero')">🏙 HERO</button>
+  <button class="pink" onclick="setView('shop')">🍜 NOODLE SHOP</button>
+  <button onclick="setView('street')">🌧 STREET</button>
+  <button class="pink" onclick="toggleRain()">☔ TOGGLE RAIN</button>
+  <button onclick="toggleAuto()">🔄 AUTO ORBIT</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- RNG ----------
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rand = mulberry32(2087);
+const pick = arr => arr[Math.floor(rand()*arr.length)];
+const R = (a,b)=>a+rand()*(b-a);
+
+// ---------- RENDERER / SCENE ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070914);
+scene.fog = new THREE.Fog(0x070914, 28, 62);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(16, 11, 20);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0,4.5,-4);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI*0.49; controls.minDistance = 5; controls.maxDistance = 45;
+controls.autoRotate = false; controls.autoRotateSpeed = 0.7;
+
+// Lights
+scene.add(new THREE.AmbientLight(0x334488, 1.1));
+const moon = new THREE.DirectionalLight(0x88aaff, 1.2); moon.position.set(-12,25,10); moon.castShadow=true;
+moon.shadow.mapSize.set(2048,2048); moon.shadow.camera.left=-25; moon.shadow.camera.right=25; moon.shadow.camera.top=25; moon.shadow.camera.bottom=-25;
+scene.add(moon);
+function point(x,y,z,c,i,d=18){ const l=new THREE.PointLight(c,i,d,1.8); l.position.set(x,y,z); scene.add(l); return l; }
+point(0,3.8,-9.2, 0xffa726, 45, 14); // shop warm
+point(-7,8,-6, 0xff2d95, 35, 16);
+point(7,9,-8, 0x00e5ff, 35, 16);
+point(0,6,2, 0xb388ff, 22, 14);
+
+// ---------- VOXEL COLLECTOR ----------
+const voxels=[], glows=[];
+const C = {
+  dark:0x1a1e2e, dark2:0x23283e, wall:0x3a4060, wall2:0x4a5278, teal:0x1e6b6b, rust:0x8a4a32,
+  concrete:0x5a6072, lightConcrete:0x8a90a8, brick:0x7a3b2e, brick2:0x9a4a36,
+  yellow:0xf2c230, orange:0xff7a1a, red:0xd92b2b, pink:0xff2d95, cyan:0x00e5ff,
+  purple:0xb388ff, green:0x2ecc71, white:0xe8ecf5, wood:0x7a4a22, wood2:0x9a642e,
+  metal:0x9aa4b8, metalDark:0x3a404e, black:0x0c0e16, glassDark:0x102030
+};
+function V(x,y,z,c,g=false){ (g?glows:voxels).push([Math.round(x),Math.round(y),Math.round(z),c]); }
+function box(x,y,z,w,h,d,c,g=false){ for(let i=0;i<w;i++) for(let j=0;j<h;j++) for(let k=0;k<d;k++) V(x+i,y+j,z+k,c,g); }
+function boxR(x,y,z,w,h,d,colors,g=false){ for(let i=0;i<w;i++) for(let j=0;j<h;j++) for(let k=0;k<d;k++) V(x+i,y+j,z+k,pick(colors),g); }
+function frame(x,y,z,w,h,d,c){ box(x,y,z,w,1,d,c); box(x,y+h-1,z,w,1,d,c); box(x,y,z,w,h,1,c); box(x,y,z+d-1,w,h,1,c); box(x,y,z,1,h,d,c); box(x+w-1,y,z,1,h,d,c); }
+
+// Ground base (voxels under street)
+box(-13,0,-15,27,1,33,C.black);
+box(-13,1,-15,27,1,33,C.concrete);
+for(let x=-12;x<12;x++) for(let z=-14;z<17;z++) if(rand()>0.55) V(x,2,z, rand()>0.5?0x4a5066:0x666e88);
+
+// ---------- SIDE BUILDINGS ----------
+function sideBuilding(sx, baseZ, depth, height, palette){
+  const x0 = sx>0 ? 6 : -11; const w=5;
+  box(x0,2,baseZ,w,height,depth, palette);
+  // stacked modules
+  for(let y=3; y<2+height-1; y+=4){
+    const inset = rand()>0.6?1:0;
+    box(x0+inset, y, baseZ+inset, w-2*inset, 3, depth-2*inset, pick(palette));
+    box(x0+inset, y+3, baseZ+inset, w-2*inset, 1, depth-2*inset, C.dark);
+    // windows facing street
+    const fx = sx>0 ? x0 : x0+w-1;
+    for(let j=0;j<2;j++) for(let k=1;k<depth-1;k+=2){
+      if(rand()>0.35) V(fx, y+j, baseZ+k, pick([0xffe28a,0x00e5ff,0xffd166,0x9be8ff,0xff9ec6]), true);
+      else V(fx, y+j, baseZ+k, C.glassDark);
+    }
+    // balcony / AC
+    if(rand()>0.45){ box(fx+(sx>0?-1:0), y+2, baseZ+2, 2,1,3, C.metalDark); box(fx+(sx>0?-1:0), y+3, baseZ+2, 2,1,3, C.metal); }
+    if(rand()>0.55){ box(fx+(sx>0?-1:0), y, baseZ+Math.floor(depth/2), 1,2,1, C.rust); }
+  }
+  // roof clutter: antenna, water tower, holo
+  V(x0+2, 2+height, baseZ+2, C.metal); V(x0+2, 3+height, baseZ+2, C.metal); V(x0+2, 4+height, baseZ+2, 0xff3333, true);
+  if(rand()>0.4){ const tx=x0+1, tz=baseZ+3; box(tx,2+height,tz,3,1,3,C.metalDark); box(tx,3+height,tz,3,2,3,C.rust); box(tx,5+height,tz,3,1,3,C.dark); }
+  if(rand()>0.5) V(x0+3, 2+height, baseZ+depth-3, 0xb388ff, true);
+}
+sideBuilding(1, -14, 16, 22, [C.teal, C.wall, C.wall2, C.dark2]);
+sideBuilding(-1, -14, 16, 27, [C.wall, C.dark2, C.brick, C.wall2]);
+sideBuilding(1, 4, 10, 18, [C.wall2, C.teal, C.dark2]);
+sideBuilding(-1, 4, 10, 24, [C.dark2, C.brick2, C.wall]);
+// far back buildings silhouette
+for(let i=0;i<6;i++){ box(-12+i*5,2,-22,4, Math.floor(R(16,32)), 6, pick([0x1a2038,0x232a48,0x2a3350])); 
+  for(let j=0;j<10;j++) if(rand()>0.5) V(-12+i*5+Math.floor(rand()*4), 4+Math.floor(rand()*18), -17, pick([0xffe28a,0x00e5ff]), true); }
+
+// ---------- NOODLE SHOP (back wall, facing +Z) ----------
+const shopY=2;
+// main structure
+box(-6,shopY,-13,12,9,2,C.brick); box(-6,shopY,-13,12,1,2,C.dark);
+box(-6,shopY+9,-13,12,1,2,C.orange);
+// opening / interior
+box(-4,shopY,-12,8,5,1,0x2a1508); // dark interior back
+box(-4,shopY,-12,8,5,1,C.wood); // will be covered partially below
+// interior floor, counter
+box(-4,shopY,-12,8,1,3,C.wood2); box(-3,shopY+1,-11,6,1,2,0xffe8b0); // counter top warm
+box(-3,shopY,-11,6,1,2,C.wood);
+// pots & bowls on counter (glow steam sources)
+for(let i=0;i<4;i++){ const px=-2+i*2; box(px,shopY+2,-11,1,1,1,C.metal); V(px,shopY+3,-11,0xffdd66,true); V(px,shopY+2,-10,C.white); }
+// stools in front
+for(let i=0;i<4;i++){ const sx=-3+i*2; box(sx,shopY,-9,1,1,1,C.red); V(sx,shopY+1,-9,C.red); V(sx,shopY,-9,C.dark); }
+// hanging lanterns inside + outside
+for(let i=0;i<4;i++){ const lx=-3+i*2; V(lx,shopY+6,-11,C.red); V(lx,shopY+5,-11,0xffd166,true); V(lx,shopY+4,-11,0xff8800,true); }
+// kitchen shelves, menu, chef voxel
+box(3,shopY+4,-12,1,3,1,C.wood2); for(let j=0;j<3;j++){ V(3,shopY+4+j,-11, pick([0xff5555,0x2ecc71,0xffd166,0x00e5ff]), true); }
+V(-2,shopY+2,-12,C.white); V(-2,shopY+3,-12,C.white); V(-2,shopY+4,-12,C.white); V(-1,shopY+2,-12,C.skin||0xe8b08a); // chef hint
+// awning striped pink/white
+for(let k=0;k<4;k++) for(let i=-5;i<5;i++) V(i, shopY+6, -10+k, (i+k)%2? C.pink : C.white, (i+k)%2);
+for(let i=-5;i<6;i++) V(i, shopY+5, -6, C.pink);
+// side pillars + signs frame
+box(-6,shopY,-12,1,7,1,C.yellow); box(5,shopY,-12,1,7,1,C.yellow);
+V(-6,shopY+7,-12,0xffd166,true); V(5,shopY+7,-12,0xffd166,true);
+
+// ---------- TEXTURE SIGNS ----------
+function textTexture(lines, bg='#12001f', fg='#ff2d95', font=52){
+  const c=document.createElement('canvas'); c.width=256; c.height=512; const g=c.getContext('2d');
+  g.fillStyle=bg; g.fillRect(0,0,256,512); g.strokeStyle=fg; g.lineWidth=6; g.strokeRect(10,10,236,492);
+  g.fillStyle=fg; g.font=`bold ${font}px Arial`; g.textAlign='center'; g.shadowColor=fg; g.shadowBlur=22;
+  lines.forEach((t,i)=> g.fillText(t,128, 110+i*95));
+  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; return tex;
+}
+function signPlane(tex,w,h,x,y,z,ry=0){
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:tex, toneMapped:false, side:THREE.DoubleSide}));
+  m.position.set(x,y,z); m.rotation.y=ry; scene.add(m); return m;
+}
+const flickerMats=[];
+// shop vertical sign
+let s1=signPlane(textTexture(['拉','麺','店'],'#1a0016','#ff2d95'), 1.6, 3.6, -6.6, 9, -11.8); flickerMats.push(s1.material);
+let s2=signPlane(textTexture(['NOODLE','SHOP'],'#001a22','#00e5ff',44), 1.6, 3.6, 5.6, 9, -11.8); flickerMats.push(s2.material);
+// side neon signs
+signPlane(textTexture(['ホテル'],'#0a0020','#b388ff',48), 1.4, 3.2, 5.85, 13, -8, -Math.PI/2);
+signPlane(textTexture(['酒'],'#200a00','#ffd166',64), 1.4, 3.2, -5.85, 12, -6, Math.PI/2);
+signPlane(textTexture(['BAR'],'#1a0010','#ff2d95',48), 1.4, 3.0, 5.85, 7, 2, -Math.PI/2);
+// horizontal shop board
+(function(){
+  const c=document.createElement('canvas'); c.width=1024;c.height=160; const g=c.getContext('2d');
+  g.fillStyle='#14001e'; g.fillRect(0,0,1024,160); g.strokeStyle='#ffd166'; g.lineWidth=8; g.strokeRect(8,8,1008,144);
+  g.fillStyle='#ffd166'; g.font='bold 88px Arial'; g.textAlign='center'; g.shadowColor='#ff9e00'; g.shadowBlur=28;
+  g.fillText('🍜  RAMEN  •  ラーメン  •  2087',512,110);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(9,1.4), new THREE.MeshBasicMaterial({map:t,toneMapped:false}));
+  m.position.set(0,8.6,-11.9); scene.add(m);
+})();
+
+// glow strips under awning / along buildings
+for(let i=-5;i<6;i++) V(i, shopY+5, -7, 0xff2d95, true);
+for(let z=-12;z<4;z+=2){ V(5,4,z,0x00e5ff,true); V(-5,4,z,0xff2d95,true); }
+for(let z=-12;z<4;z+=3){ V(5,11,z,0xb388ff,true); V(-5,12,z,0xffd166,true); }
+
+// ---------- STREET PROPS ----------
+function crate(x,z,c=C.wood){ box(x,2,z,1,1,1,c); box(x,3,z,1,1,1,pick([c,C.wood2,C.dark])); }
+crate(-4,3); crate(-4,4); crate(4,2); crate(3,3); crate(-3,-4); crate(4,-5);
+box(3,2,-2,2,2,1,C.metalDark); box(3,4,-2,2,1,1,C.metal); // barrel-ish
+// vending machine (glowing)
+box(5,2,8,1,4,1,C.red); V(5,3,8,0x9be8ff,true); V(5,4,8,0xffd166,true); V(5,2,8,0xffffff,true);
+// umbrella + person voxel
+V(-2,4,4,0xff2d95); V(-3,5,4,0xff2d95); V(-1,5,4,0xff2d95); V(-2,6,4,0xff2d95,true);
+V(-2,3,4,0xe8b08a); V(-2,2,4,C.cyan); V(-2,2,4,0x111111);
+// parked bike
+V(2,2,6,C.pink,true); V(3,2,6,C.pink); V(1,3,6,C.dark); V(4,2,6,C.dark);
+// puddle neon reflections (fake) on ground
+[[0,0.45,-6],[ -2,0.3,1],[2,0.35,-2],[0,0.5,6]].forEach(([x,s,z])=>{
+  const p=new THREE.Mesh(new THREE.PlaneGeometry(3.2*s*3,2*s*3), new THREE.MeshBasicMaterial({color:pick([0xff2d95,0x00e5ff,0xb388ff]),transparent:true,opacity:0.22,blending:THREE.AdditiveBlending,depthWrite:false}));
+  p.rotation.x=-Math.PI/2; p.position.set(x,2.06,z); scene.add(p);
+});
+// wet street plane
+const street=new THREE.Mesh(new THREE.PlaneGeometry(27,33), new THREE.MeshStandardMaterial({color:0x11182e,roughness:0.12,metalness:0.85}));
+street.rotation.x=-Math.PI/2; street.position.set(0,2.01,-1); street.receiveShadow=true; scene.add(street);
+
+// ---------- CABLES ----------
+const cableMat=new THREE.MeshStandardMaterial({color:0x05060a,roughness:0.9});
+const cableAnchors=[[-5,16,-10],[5,15,-10],[-5,13,-2],[5,12,-2],[-5,18,4],[5,17,4],[-5,10,-12],[5,10,-12]];
+for(let i=0;i<14;i++){
+  const a=cableAnchors[i%4], b=cableAnchors[(i+1)%4];
+  const mid=[(a[0]+b[0])/2 + R(-1,1), Math.min(a[1],b[1])-R(1.5,3), (a[2]+b[2])/2 + R(-1,1)];
+  const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(...a), new THREE.Vector3(...mid), new THREE.Vector3(...b));
+  scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve,20,0.05,5), cableMat));
+}
+
+// ---------- BUILD INSTANCED VOXELS ----------
+function buildInstances(list, material){
+  const geo=new THREE.BoxGeometry(0.94,0.94,0.94);
+  const mesh=new THREE.InstancedMesh(geo, material, list.length);
+  const dummy=new THREE.Object3D(); const col=new THREE.Color();
+  list.forEach((v,i)=>{ dummy.position.set(v[0],v[1],v[2]); dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix); mesh.setColorAt(i,col.setHex(v[3])); });
+  mesh.castShadow=true; mesh.receiveShadow=true; scene.add(mesh); return mesh;
+}
+buildInstances(voxels, new THREE.MeshStandardMaterial({roughness:0.85,metalness:0.15}));
+buildInstances(glows, new THREE.MeshBasicMaterial({toneMapped:false}));
+
+// ---------- HOVER VEHICLES ----------
+function hoverCar(color, x,y,z){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.7,1.4), new THREE.MeshStandardMaterial({color,metalness:0.7,roughness:0.3})); g.add(body);
+  const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.2,0.55,1.1), new THREE.MeshStandardMaterial({color:0x102030,metalness:0.9,roughness:0.1})); cabin.position.set(-0.2,0.6,0); g.add(cabin);
+  const lightMat=new THREE.MeshBasicMaterial({color:0xffffcc,toneMapped:false});
+  [-0.5,0.5].forEach(dz=>{ const h=new THREE.Mesh(new THREE.BoxGeometry(0.25,0.25,0.25),lightMat); h.position.set(1.4,0,dz); g.add(h); });
+  const glow=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.12,1.1), new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.7,toneMapped:false}));
+  glow.position.y=-0.45; g.add(glow);
+  g.position.set(x,y,z); g.userData={baseY:y, phase:rand()*Math.PI*2, speed:R(0.25,0.5)}; scene.add(g); return g;
+}
+const cars=[ hoverCar(0xff2d95,-2,7,2), hoverCar(0x00e5ff,3,8.5,-5), hoverCar(0xb388ff,-3,9.5,-10) ];
+
+// ---------- RAIN ----------
+const RAIN_N=3500;
+const rainGeo=new THREE.BufferGeometry();
+const rainPos=new Float32Array(RAIN_N*3);
+for(let i=0;i<RAIN_N;i++){ rainPos[i*3]=R(-14,14); rainPos[i*3+1]=R(0,28); rainPos[i*3+2]=R(-16,18); }
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos,3));
+const rain=new THREE.Points(rainGeo, new THREE.PointsMaterial({color:0x9fd8ff,size:0.09,transparent:true,opacity:0.75}));
+scene.add(rain);
+
+// ---------- STEAM ----------
+function steamTexture(){ const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,2,32,32,30); gr.addColorStop(0,'rgba(255,255,255,0.9)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c); }
+const steamTex=steamTexture();
+const steamPool=[];
+for(let i=0;i<90;i++){
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:steamTex,transparent:true,opacity:0.45,depthWrite:false}));
+  s.scale.set(1,1,1); s.userData={src:pick([[0,3,-9],[-2,3,-10],[2,3,-10],[0,3,-8],[4,3,4]]), t:rand()};
+  scene.add(s); steamPool.push(s);
+}
+// ripples
+const ripples=[];
+for(let i=0;i<14;i++){ const m=new THREE.Mesh(new THREE.RingGeometry(0.3,0.38,24), new THREE.MeshBasicMaterial({color:0x9fd8ff,transparent:true,opacity:0.6,side:THREE.DoubleSide,depthWrite:false}));
+  m.rotation.x=-Math.PI/2; m.position.set(R(-10,10),2.05,R(-12,14)); scene.add(m); ripples.push({m,t:rand()}); }
+
+// ---------- ANIMATE ----------
+const clock=new THREE.Clock(); let rainOn=true;
+function animate(){
+  requestAnimationFrame(animate);
+  const t=clock.getElapsedTime(); controls.update();
+  if(rainOn){ const p=rain.geometry.attributes.position; for(let i=0;i<RAIN_N;i++){ p.array[i*3+1]-=0.55; if(p.array[i*3+1]<2) p.array[i*3+1]=28; } p.needsUpdate=true; rain.visible=true; }
+  else rain.visible=false;
+  steamPool.forEach(s=>{ s.userData.t+=0.008; if(s.userData.t>1) s.userData.t=0;
+    const [x,y,z]=s.userData.src, k=s.userData.t; s.position.set(x+Math.sin(k*6+t)*0.3*k, y+k*3.2, z); const sc=0.6+k*1.8; s.scale.set(sc,sc,1); s.material.opacity=0.5*(1-k); });
+  ripples.forEach(r=>{ r.t+=0.012; if(r.t>1) r.t=0; r.m.scale.setScalar(1+r.t*4); r.m.material.opacity=0.6*(1-r.t); });
+  cars.forEach(c=>{ c.position.y=c.userData.baseY+Math.sin(t*1.4+c.userData.phase)*0.35; c.rotation.z=Math.sin(t+c.userData.phase)*0.03; });
+  flickerMats.forEach((m,i)=>{ m.opacity = (Math.sin(t*18+i*7)>-0.85)?1:0.35; });
+  renderer.render(scene,camera);
+}
+animate();
+setTimeout(()=>document.getElementById('loading').style.display='none',400);
+
+// ---------- UI ----------
+const views={ hero:[[16,11,20],[0,4.5,-4]], shop:[[6,4.5,-2],[0,4,-10.5]], street:[[0,3.5,14],[0,5,-10]] };
+function setView(k){ const [p,t]=views[k]; camera.position.set(...p); controls.target.set(...t); }
+function toggleRain(){ rainOn=!rainOn; }
+function toggleAuto(){ controls.autoRotate=!controls.autoRotate; }
+
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+</script>
+</body>
+</html>

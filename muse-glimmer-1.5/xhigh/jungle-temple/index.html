@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Overgrown Ancient Jungle Temple — Voxel Art</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;overflow:hidden;height:100%;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#87ceeb;color:#fff}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+  .vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.38) 100%)}
+  .panel{position:fixed;z-index:10;background:rgba(8,32,16,.58);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+  .title-card{top:16px;left:16px;max-width:360px}
+  .title-card h1{margin:0 0 4px;font-size:23px;letter-spacing:.4px;line-height:1.15}
+  .title-card p{margin:0;font-size:13px;opacity:.88;line-height:1.45}
+  .badge{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700}
+  .dot{width:9px;height:9px;border-radius:50%;background:#2dffd6;box-shadow:0 0 12px #2dffd6;animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.7}}
+  .controls-card{top:16px;right:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;max-width:520px}
+  .controls-card button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);padding:9px 13px;border-radius:999px;cursor:pointer;font-weight:700;font-size:13px;transition:.18s}
+  .controls-card button:hover{transform:translateY(-1px);background:rgba(255,255,255,.22)}
+  .controls-card button.active{background:#f2c14e;color:#2b1a05;border-color:#f2c14e}
+  .sep{width:1px;height:24px;background:rgba(255,255,255,.28);margin:0 2px}
+  .hint{left:16px;bottom:16px;font-size:12.5px;opacity:.95}
+  .stats{right:16px;bottom:16px;font-size:12.5px;font-weight:700}
+  @media(max-width:720px){
+    .title-card{max-width:250px;padding:11px 12px}.title-card h1{font-size:18px}
+    .controls-card{top:auto;bottom:64px;right:12px;left:12px;justify-content:flex-start}
+    .hint{display:none}
+  }
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div class="vignette"></div>
+
+<header class="panel title-card">
+  <h1>🌴 Ancient Jungle Temple</h1>
+  <p>Stepped voxel pyramid, glowing turquoise cenote, waterfall, hanging vines, guardian statues &amp; flickering torches.</p>
+  <div class="badge"><span class="dot"></span><span id="voxelCount">Building temple…</span></div>
+</header>
+
+<nav class="panel controls-card">
+  <button data-mode="day" class="active">☀️ Day</button>
+  <button data-mode="golden">🌅 Golden Hour</button>
+  <button data-mode="night">🌙 Night</button>
+  <div class="sep"></div>
+  <button id="rotateBtn" class="active">⟳ Auto-orbit</button>
+  <button id="fireflyBtn" class="active">✨ Fireflies</button>
+</nav>
+
+<footer class="panel hint">🖱️ Drag to orbit &nbsp;•&nbsp; Scroll to zoom &nbsp;•&nbsp; Right-drag to pan</footer>
+<div class="panel stats"><span id="fps">60 FPS</span> • Voxel Jungle</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Renderer / Scene / Camera ---------- */
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 62, 145);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 300);
+camera.position.set(30, 23, 34);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 4, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 12;
+controls.maxDistance = 95;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.65;
+
+const hemi = new THREE.HemisphereLight(0xbfefff, 0x4a7c3a, 0.85);
+scene.add(hemi);
+
+const sunLight = new THREE.DirectionalLight(0xfff2cc, 2.1);
+sunLight.position.set(30, 45, 20);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -42; sunLight.shadow.camera.right = 42;
+sunLight.shadow.camera.top = 42; sunLight.shadow.camera.bottom = -42;
+sunLight.shadow.camera.near = 1; sunLight.shadow.camera.far = 130;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+/* ---------- Seeded random + palettes ---------- */
+let seed = 20240613;
+function rnd(){ seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+function ri(a,b){ return a + Math.floor(rnd() * (b-a+1)); }
+function chance(p){ return rnd() < p; }
+function pick(arr){ return arr[Math.floor(rnd()*arr.length)]; }
+
+const STONE=[0x9aa19b,0x8d948d,0xa6a89e,0x7f8a82,0xb3b0a3,0x989f90];
+const STONE_DARK=[0x6f7a72,0x667066,0x7a837c,0x5e6b62];
+const ROCK=[0x8a8d86,0x7a7f78,0x96988f,0x6e726b];
+const MOSSY=[0x5d9440,0x6fae4a,0x4c8131,0x7cba52,0x3f6e28];
+const LEAF=[0x3f8f2f,0x54a83a,0x2f7a24,0x66bb45,0x4c9a33,0x7cc454];
+const LEAF_DARK=[0x2e6e20,0x3a7d28,0x27611a];
+const TRUNK=[0x6b4226,0x7a4f2e,0x5d3a22,0x8a5f38];
+const SAND=[0xdcc67f,0xcdb268,0xe6d48e,0xc2a75c];
+const DIRT=[0x7d5c38,0x8a683f,0x6b4e2e,0x946e44];
+const GRASS=[0x4e9a35,0x5cb240,0x3f8a2a,0x6abe45,0x559e2f,0x74c24e];
+const TERRACOTTA=[0xb35333,0xc05a38,0xa34a2e,0xcc6a45];
+const GOLD=[0xf2c14e,0xe8b23a,0xffd76a,0xd9a52e];
+const FLOWERS=[0xff7eb6,0xff5a8a,0xffd93d,0xc77dff,0xffffff,0xff8c42];
+
+function stoneColor(x,y,z,mossChance=0.10){
+  if (chance(mossChance)) return pick(MOSSY);
+  if (y % 3 === 0 && chance(0.28)) return pick(STONE_DARK);
+  return pick(STONE);
+}
+function canopyColor(){
+  if (chance(0.035)) return pick([0xff7f2a,0xe84a3a,0xffc93c]);
+  if (chance(0.02)) return pick(FLOWERS);
+  return pick(LEAF);
+}
+
+/* ---------- Layout constants ---------- */
+const PX=-8, PZ=-9;            // pyramid centre
+const CX=13, CZ=10;            // cenote centre
+const POND_X=15, POND_Z=-2;    // waterfall pond
+
+function distToSegment(px,pz,x1,z1,x2,z2){
+  const dx=x2-x1, dz=z2-z1, len2=dx*dx+dz*dz;
+  let t = len2===0 ? 0 : ((px-x1)*dx+(pz-z1)*dz)/len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px-(x1+t*dx), pz-(z1+t*dz));
+}
+function groundHeightAt(x,z){
+  if (Math.hypot(x-CX, z-CZ) < 5.3) return -3;          // cenote pit
+  if (Math.hypot(x-POND_X, z-POND_Z) < 4.2) return -1;  // pond
+  if (distToSegment(x,z, POND_X, POND_Z, CX, CZ-1) < 1.2) return -1; // stream
+  const d = Math.hypot(x,z);
+  if (d > 27) return 1 + Math.min(2, Math.floor((d-27)/4));
+  if (d > 24) return 1;
+  return 0;
+}
+function isForbidden(x,z){
+  if (x>=PX-16 && x<=PX+16 && z>=PZ-15 && z<=PZ+16) return true;
+  if (Math.hypot(x-CX,z-CZ) < 9) return true;
+  if (Math.hypot(x-POND_X,z-POND_Z) < 6.5) return true;
+  if (x>=4 && x<=26 && z>=-21 && z<=-1) return true;
+  if (distToSegment(x,z, POND_X, POND_Z, CX, CZ-1) < 3) return true;
+  return false;
+}
+
+/* ---------- Voxel storage (deduplicated, one InstancedMesh) ---------- */
+const voxels = [], voxelSet = new Set();
+function v(x,y,z,color){
+  x=Math.round(x); y=Math.round(y); z=Math.round(z);
+  const k=x+','+y+','+z;
+  if (voxelSet.has(k)) return;
+  voxelSet.add(k); voxels.push({x,y,z,c:color});
+}
+function addBox(x0,y0,z0,x1,y1,z1,fn){
+  for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) for(let z=z0;z<=z1;z++)
+    v(x,y,z, typeof fn==='function' ? fn(x,y,z) : fn);
+}
+
+/* ---------- Torches (flames + lights) ---------- */
+const flames=[], torchLights=[], torches=[];
+const flameGeoOuter = new THREE.ConeGeometry(0.34, 0.95, 8);
+const flameGeoInner = new THREE.ConeGeometry(0.19, 0.55, 8);
+const flameMatOuter = new THREE.MeshBasicMaterial({color:0xff8c1a, transparent:true, opacity:0.95});
+const flameMatInner = new THREE.MeshBasicMaterial({color:0xffdd55, transparent:true, opacity:0.98});
+let torchLightBase = 6, cenoteGlowBase = 0.55;
+
+function createTorch(x, baseY, z){
+  v(x, baseY, z, pick(TRUNK));
+  v(x, baseY+1, z, pick(TRUNK));
+  v(x, baseY+2, z, 0x4a2f16);
+  const phase = rnd()*Math.PI*2;
+  torches.push({x, y:baseY+3, z, phase});
+  const outer = new THREE.Mesh(flameGeoOuter, flameMatOuter);
+  outer.position.set(x, baseY+3.25, z);
+  const inner = new THREE.Mesh(flameGeoInner, flameMatInner);
+  inner.position.set(x, baseY+3.2, z);
+  scene.add(outer, inner);
+  let light = null;
+  if (torchLights.length < 8 && torches.length % 2 === 1){
+    light = new THREE.PointLight(0xff8c42, 6, 14, 2);
+    light.position.set(x, baseY+3.5, z);
+    scene.add(light); torchLights.push(light);
+  }
+  flames.push({outer, inner, light, phase});
+}
+
+/* ---------- Vines ---------- */
+function hangingVine(x, yTop, z, length){
+  let cx=x, cy=yTop, cz=z;
+  for(let i=0;i<length;i++){
+    cy--;
+    if (chance(0.25)) cx += ri(-1,1);
+    if (chance(0.2))  cz += ri(-1,1);
+    v(cx, cy, cz, chance(0.3) ? pick(LEAF_DARK) : pick(MOSSY));
+    if (chance(0.3)) v(cx+1, cy, cz, pick(LEAF));
+  }
+}
+
+/* ---------- Ground ---------- */
+for(let x=-32;x<=32;x++){
+  for(let z=-32;z<=32;z++){
+    const h = groundHeightAt(x,z);
+    const startY = Math.min(-2, h);
+    const dc = Math.hypot(x-CX, z-CZ);
+    const dp = Math.hypot(x-POND_X, z-POND_Z);
+    for(let y=startY;y<=h;y++){
+      let c;
+      if (y===h){
+        if (h<0) c = pick(STONE_DARK);
+        else if (dc>=6.8 && dc<9.5) c = pick(SAND);
+        else if (dp>=5.2 && dp<7.5) c = pick(SAND);
+        else if (chance(0.07)) c = pick(DIRT);
+        else c = pick(GRASS);
+      } else {
+        c = h<0 ? pick(ROCK) : pick(DIRT);
+      }
+      v(x,y,z,c);
+    }
+  }
+}
+
+/* ---------- Stepped Pyramid ---------- */
+for(let i=0;i<5;i++){
+  const half = 13 - i*2;
+  const x0=PX-half, x1=PX+half-1, z0=PZ-half, z1=PZ+half-1;
+  const y0=1+i*2, y1=y0+1;
+  // lower layer = perimeter only
+  for(let x=x0;x<=x1;x++){ v(x,y0,z0,stoneColor(x,y0,z0,0.14)); v(x,y0,z1,stoneColor(x,y0,z1,0.14)); }
+  for(let z=z0+1;z<z1;z++){ v(x0,y0,z,stoneColor(x0,y0,z,0.14)); v(x1,y0,z,stoneColor(x1,y0,z,0.14)); }
+  // top layer = full, decorative edge
+  for(let x=x0;x<=x1;x++) for(let z=z0;z<=z1;z++){
+    let c;
+    if (x===x0||x===x1||z===z0||z===z1){
+      if (x%4===0 && z%4===0) c = pick(GOLD);
+      else if (chance(0.18)) c = pick(MOSSY);
+      else if (chance(0.12)) c = pick(TERRACOTTA);
+      else c = pick(STONE);
+    } else c = stoneColor(x,y1,z,0.04);
+    v(x,y1,z,c);
+  }
+}
+// top platform frame (top voxel y=10, frame y=11)
+for(let x=PX-5;x<=PX+4;x++){ v(x,11,PZ-5,pick(STONE)); v(x,11,PZ+4,pick(STONE)); }
+for(let z=PZ-4;z<=PZ+3;z++){ v(PX-5,11,z,pick(STONE)); v(PX+4,11,z,pick(STONE)); }
+
+/* ---------- Grand staircase ---------- */
+for(let s=0;s<10;s++){
+  const z = (PZ+14) - s;
+  const yTop = s+1;
+  for(let x=PX-3;x<=PX+2;x++) for(let y=1;y<=yTop;y++){
+    let c;
+    if (y===yTop){
+      if (x===PX-1||x===PX) c = (s%2===0 ? 0xb03a2e : 0xd3543c);
+      else if (x===PX-3||x===PX+2) c = pick(GOLD);
+      else c = pick(TERRACOTTA);
+    } else c = stoneColor(x,y,z,0.08);
+    v(x,y,z,c);
+  }
+}
+[1,4,7].forEach(s=>{ const z=(PZ+14)-s; createTorch(PX-4, s+2, z); createTorch(PX+3, s+2, z); });
+
+/* ---------- Temple ---------- */
+const tx0=PX-6, tx1=PX+5, tz0=PZ-5, tz1=PZ+4;
+addBox(tx0,11,tz0, tx1,12,tz1, (x,y,z)=> stoneColor(x,y,z,0.10));
+// columns
+[[tx0+1,tz1],[tx0+4,tz1],[tx0+7,tz1],[tx1-1,tz1],[tx0+1,tz0+1],[tx1-1,tz0+1]].forEach(([x,z])=>{
+  for(let y=13;y<=17;y++) v(x,y,z, y===13 ? pick(STONE_DARK) : pick([0xc9c9bd,0xbdbdb0,0xd4d4c8]));
+  v(x,18,z,pick(GOLD));
+});
+// back wall + door
+for(let x=tx0+1;x<=tx1-1;x++) for(let y=13;y<=18;y++){
+  if ((x===PX-1||x===PX) && y<=16) continue;
+  v(x,y,tz0, chance(0.08)?pick(MOSSY):(y%2===0?pick(STONE_DARK):pick(STONE)));
+}
+for(let y=13;y<=17;y++){ v(PX-2,y,tz0,pick(GOLD)); v(PX+1,y,tz0,pick(GOLD)); }
+v(PX-1,17,tz0,pick(GOLD)); v(PX,17,tz0,pick(GOLD));
+// side walls
+for(let z=tz0+1;z<=tz1-1;z++) for(let y=13;y<=15;y++){
+  v(tx0,y,z, chance(0.12)?pick(MOSSY):pick(STONE));
+  v(tx1,y,z, chance(0.12)?pick(MOSSY):pick(STONE));
+}
+// altar + idol
+addBox(PX-1,13,tz0+2, PX,14,tz0+3, ()=>pick(GOLD));
+v(PX-1,15,tz0+2,0x40e0d0); v(PX,15,tz0+2,0x40e0d0);
+// stepped terracotta roof
+for(let inset=0;inset<=4;inset++){
+  const y=19+inset, xMin=tx0-1+inset, xMax=tx1+1-inset, zMin=tz0-1+inset, zMax=tz1+1-inset;
+  for(let x=xMin;x<=xMax;x++) for(let z=zMin;z<=zMax;z++){
+    v(x,y,z, (z===zMax && x%2===0) ? pick(GOLD) : pick(TERRACOTTA));
+  }
+}
+for(let x=PX-1;x<=PX;x++) for(let z=PZ-2;z<=PZ+1;z++) v(x,24,z,pick(GOLD));
+v(PX-1,25,PZ,pick(GOLD)); v(PX,25,PZ,pick(GOLD));
+v(PX-1,26,PZ,0x40e0d0); v(PX,26,PZ,0x40e0d0); v(PX,27,PZ,0xffd76a);
+createTorch(tx0+1, 11, tz1+1); createTorch(tx1-1, 11, tz1+1);
+hangingVine(tx0+1, 18, tz1+1, 4); hangingVine(tx1-1, 18, tz1+1, 3);
+
+/* ---------- Guardian statues ---------- */
+function createStatue(cx,cz){
+  addBox(cx-1,1,cz-1, cx+1,2,cz+1, ()=>pick(STONE_DARK));
+  addBox(cx-1,3,cz-1, cx,5,cz, (x,y,z)=> (y===4&&z===cz)?pick(GOLD):pick(STONE));
+  v(cx-2,3,cz-1,pick(STONE)); v(cx-2,4,cz-1,pick(STONE));
+  v(cx+1,3,cz,pick(STONE));   v(cx+1,4,cz,pick(STONE));
+  addBox(cx-1,6,cz-1, cx,6,cz, ()=>pick([0xc9c9bd,0xbdbdb0]));
+  v(cx-1,6,cz+1,0x1a1a1a); v(cx,6,cz+1,0x1a1a1a);
+  addBox(cx-1,7,cz-1, cx,7,cz, ()=>pick(GOLD));
+  v(cx-2,8,cz-1,0x2f9e44); v(cx-1,8,cz-1,pick(GOLD)); v(cx,8,cz-1,pick(GOLD)); v(cx+1,8,cz-1,0x2f9e44);
+  v(cx-1,9,cz-1,0xffd76a); v(cx,9,cz-1,0xffd76a);
+}
+createStatue(PX-5, 6); createStatue(PX+4, 6);
+
+/* ---------- Cenote rim, crystals & torches ---------- */
+for(let a=0;a<Math.PI*2;a+=0.38){
+  const x=Math.round(CX+Math.cos(a)*6.5), z=Math.round(CZ+Math.sin(a)*6.5);
+  if (chance(0.65)) v(x,1,z,pick(STONE));
+  if (chance(0.35)) v(x,2,z, chance(0.18)?pick(GOLD):pick(STONE));
+  if (chance(0.22)) v(x,1,z, 0x2ee6d6); // glowing rim gems
+}
+for(let a=0;a<Math.PI*2;a+=0.28){
+  const x=Math.round(CX+Math.cos(a)*5.0), z=Math.round(CZ+Math.sin(a)*5.0);
+  v(x,-2,z, pick([0x40e0d0,0x20c8ff,0x7fffe8,0x00d8c0]));
+}
+[[CX-7,CZ],[CX+7,CZ],[CX,CZ-7],[CX,CZ+7]].forEach(([x,z])=>createTorch(x,1,z));
+[[POND_X-5,POND_Z],[POND_X+5,POND_Z]].forEach(([x,z])=>createTorch(x,1,z));
+
+/* ---------- Rocky waterfall cliff ---------- */
+for(let x=6;x<=24;x++) for(let z=-19;z<=-3;z++){
+  const d=Math.hypot(x-15, z+12);
+  if (d>12) continue;
+  let h=Math.round(9 - d*0.55 + (rnd()*1.4-0.7));
+  if (z>-6) h=Math.round(h - (z+6)*0.25);
+  if (h<1) continue;
+  for(let y=1;y<=h;y++){
+    v(x,y,z, y===h ? (chance(0.6)?pick(GRASS):pick(MOSSY)) : (chance(0.15)?pick(MOSSY):pick(ROCK)));
+  }
+}
+hangingVine(12,5,-4,3); hangingVine(17,6,-4,4); hangingVine(11,4,-4,3);
+
+/* ---------- Pyramid vines ---------- */
+hangingVine(-22,3,-12,4); hangingVine(-22,2,-6,3);
+hangingVine(6,3,-13,4);   hangingVine(6,2,-4,3);
+hangingVine(-15,5,3,3);   hangingVine(-1,5,3,3);
+
+/* ---------- Trees ---------- */
+function createTree(x,z,kind){
+  const baseY = groundHeightAt(x,z)+1;
+  if (kind==='palm'){
+    let tx=x, tz=z;
+    for(let y=baseY;y<=baseY+6;y++){
+      v(tx,y,tz,pick(TRUNK));
+      if (y===baseY+3) tx+=1;
+      if (y===baseY+5) tz+=1;
+    }
+    const topY=baseY+6;
+    for(let a=0;a<Math.PI*2;a+=Math.PI/3){
+      for(let s=1;s<=4;s++){
+        v(tx+Math.round(Math.cos(a)*s), topY-Math.floor((s-1)*0.5), tz+Math.round(Math.sin(a)*s), pick(LEAF));
+      }
+    }
+    v(tx+1, topY-1, tz, 0x8a5a2a); v(tx, topY-1, tz+1, 0x7a4f2e);
+    return;
+  }
+  const trunkH = ri(5,7), wide = chance(0.25);
+  for(let y=baseY;y<baseY+trunkH;y++){
+    v(x,y,z,pick(TRUNK));
+    if (wide){ v(x+1,y,z,pick(TRUNK)); v(x,y+1,z+1,pick(TRUNK)); v(x+1,y,z+1,pick(TRUNK)); }
+  }
+  const cy = baseY+trunkH, r = ri(3,4);
+  for(let dx=-r;dx<=r;dx++) for(let dy=-1;dy<=r;dy++) for(let dz=-r;dz<=r;dz++){
+    const nx=dx/r, ny=dy/(r*0.75), nz=dz/r;
+    if (nx*nx+ny*ny+nz*nz>1 || !chance(0.82)) continue;
+    v(x+dx, cy+dy, z+dz, canopyColor());
+  }
+  if (chance(0.7)){
+    for(let dx=-2;dx<=2;dx++) for(let dy=-1;dy<=1;dy++) for(let dz=-2;dz<=2;dz++){
+      if ((dx*dx+dy*dy+dz*dz)>4 || !chance(0.75)) continue;
+      v(x+2+dx, cy-1+dy, z+1+dz, canopyColor());
+    }
+  }
+  hangingVine(x+ri(-2,2), cy, z+ri(-2,2), ri(2,4));
+}
+const treeSpots=[
+  [-20,10,'jungle'],[-18,-19,'palm'],[9,-21,'jungle'],[24,5,'palm'],
+  [23,20,'jungle'],[-25,-6,'jungle'],[0,21,'palm'],[-15,19,'jungle'],
+  [28,-13,'jungle'],[-29,13,'palm'],[5,22,'jungle'],[-6,-23,'palm'],
+  [26,15,'jungle'],[-22,24,'jungle']
+];
+treeSpots.forEach(([x,z,k])=>{ if(!isForbidden(x,z)) createTree(x,z,k); });
+let attempts=0;
+while(attempts++<90 && treeSpots.length + attempts < 42){
+  const x=ri(-30,30), z=ri(-30,30);
+  if (isForbidden(x,z) || groundHeightAt(x,z)>1) continue;
+  createTree(x,z, chance(0.3)?'palm':'jungle');
+}
+
+/* ---------- Bushes, flowers, rocks, mushrooms ---------- */
+for(let i=0;i<60;i++){
+  const x=ri(-29,29), z=ri(-29,29);
+  if (isForbidden(x,z)) continue;
+  const gy=groundHeightAt(x,z);
+  for(let dx=0;dx<=1;dx++) for(let dz=0;dz<=1;dz++) v(x+dx,gy+1,z+dz,pick(LEAF));
+  if (chance(0.6)) v(x,gy+2,z,pick(LEAF));
+}
+for(let i=0;i<320;i++){
+  const x=ri(-30,30), z=ri(-30,30);
+  if (isForbidden(x,z)) continue;
+  const gy=groundHeightAt(x,z); if (gy<0) continue;
+  if (chance(0.65)) v(x,gy+1,z,pick([0x7cc454,0x66bb45,0x54a83a]));
+  else { v(x,gy+1,z,pick(LEAF_DARK)); v(x,gy+2,z,pick(FLOWERS)); }
+}
+for(let i=0;i<20;i++){
+  const x=ri(-28,28), z=ri(-28,28);
+  if (isForbidden(x,z)) continue;
+  const gy=groundHeightAt(x,z);
+  v(x,gy+1,z,pick(ROCK)); if (chance(0.6)) v(x+1,gy+1,z,pick(ROCK));
+  if (chance(0.4)) v(x,gy+2,z,pick(ROCK));
+}
+function bigMushroom(x,z){
+  const baseY=groundHeightAt(x,z)+1;
+  for(let y=baseY;y<=baseY+2;y++) v(x,y,z,0xe8e0d0);
+  const capY=baseY+3;
+  for(let dx=-3;dx<=3;dx++) for(let dz=-3;dz<=3;dz++)
+    if (Math.hypot(dx,dz)<=3) v(x+dx,capY,z+dz, chance(0.2)?0xffffff:0xd43a2e);
+  for(let dx=-2;dx<=2;dx++) for(let dz=-2;dz<=2;dz++)
+    if (Math.hypot(dx,dz)<=2) v(x+dx,capY+1,z+dz, chance(0.4)?0xffffff:0xe84a3a);
+}
+bigMushroom(-17,4); bigMushroom(20,16);
+[[CX-6,CZ+3],[CX+6,CZ+4],[CX+4,CZ-6]].forEach(([x,z])=>{
+  v(x,1,z,0xf0ead8); v(x,2,z,0xd43a2e); v(x+1,2,z,0xd43a2e);
+});
+
+/* ---------- Stepping-stone path: pyramid → cenote ---------- */
+for(let i=0;i<=20;i++){
+  const t=i/20;
+  const x=Math.round(PX + (CX-6-PX)*t + Math.sin(t*Math.PI)*3);
+  const z=Math.round(7 + (CZ-2-7)*t);
+  const gy=groundHeightAt(x,z);
+  if (gy>=0) v(x,gy+1,z,pick(STONE));
+}
+
+/* ---------- Build voxel mesh (single draw call) ---------- */
+const voxelGeo = new THREE.BoxGeometry(0.96, 0.96, 0.96);
+const voxelMesh = new THREE.InstancedMesh(
+  voxelGeo,
+  new THREE.MeshStandardMaterial({ roughness:0.88, metalness:0.02 }),
+  voxels.length
+);
+const dummy = new THREE.Object3D();
+voxels.forEach((vo,i)=>{
+  dummy.position.set(vo.x, vo.y, vo.z);
+  dummy.rotation.set(0,0,0); dummy.scale.setScalar(1);
+  dummy.updateMatrix();
+  voxelMesh.setMatrixAt(i, dummy.matrix);
+  voxelMesh.setColorAt(i, new THREE.Color(vo.c));
+});
+voxelMesh.castShadow = true; voxelMesh.receiveShadow = true;
+scene.add(voxelMesh);
+document.getElementById('voxelCount').textContent = voxels.length.toLocaleString() + ' voxels';
+
+/* ---------- Water ---------- */
+const cenoteWater = new THREE.Mesh(
+  new THREE.CircleGeometry(5.25, 48).rotateX(-Math.PI/2),
+  new THREE.MeshStandardMaterial({ color:0x12d8c8, emissive:0x00b8a8, emissiveIntensity:0.55, transparent:true, opacity:0.92, roughness:0.12 })
+);
+cenoteWater.position.set(CX,-1.4,CZ); scene.add(cenoteWater);
+
+const pondWater = new THREE.Mesh(
+  new THREE.CircleGeometry(4.05, 40).rotateX(-Math.PI/2),
+  new THREE.MeshStandardMaterial({ color:0x35c4e8, emissive:0x1288b8, emissiveIntensity:0.35, transparent:true, opacity:0.9, roughness:0.15 })
+);
+pondWater.position.set(POND_X,-0.4,POND_Z); scene.add(pondWater);
+
+const streamMat = new THREE.MeshStandardMaterial({ color:0x2fbfe0, emissive:0x1288b8, emissiveIntensity:0.4, transparent:true, opacity:0.9, roughness:0.15 });
+for(let i=0;i<=12;i++){
+  const t=i/12;
+  const seg = new THREE.Mesh(new THREE.CircleGeometry(1.0,16).rotateX(-Math.PI/2), streamMat);
+  seg.position.set(POND_X+(CX-POND_X)*t, -0.35+(i%2)*0.01, POND_Z+(CZ-1-POND_Z)*t);
+  scene.add(seg);
+}
+const cenoteLight = new THREE.PointLight(0x00ffe0, 12, 19, 2);
+cenoteLight.position.set(CX, 1, CZ); scene.add(cenoteLight);
+
+const ripples=[];
+for(let i=0;i<3;i++){
+  const r = new THREE.Mesh(
+    new THREE.RingGeometry(0.85,1.05,40).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ color:0x7fffe8, transparent:true, opacity:0.5, side:THREE.DoubleSide, depthWrite:false })
+  );
+  r.position.set(CX,-1.3,CZ); r.userData.phase=i/3;
+  scene.add(r); ripples.push(r);
+}
+
+/* ---------- Waterfall ---------- */
+const waterfallSheet = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.9, 5.4),
+  new THREE.MeshBasicMaterial({ color:0xaef4ff, transparent:true, opacity:0.3, side:THREE.DoubleSide, depthWrite:false })
+);
+waterfallSheet.position.set(15, 2.7, -4.45); scene.add(waterfallSheet);
+
+const waterfallCount = 140;
+const waterfallMesh = new THREE.InstancedMesh(
+  new THREE.BoxGeometry(0.22,0.5,0.22),
+  new THREE.MeshBasicMaterial({ transparent:true, opacity:0.85 }),
+  waterfallCount
+);
+waterfallMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const waterParts=[];
+for(let i=0;i<waterfallCount;i++){
+  waterParts.push({ baseX:14.3+rnd()*1.4, y:rnd()*5.4, z:-4.35+(rnd()-0.5)*0.5, speed:5+rnd()*4 });
+  waterfallMesh.setColorAt(i, new THREE.Color(pick([0xffffff,0xbdf6ff,0x7fe3ff,0x4fd4ff])));
+}
+scene.add(waterfallMesh);
+
+const mists=[];
+for(let i=0;i<3;i++){
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(1.2,12,8),
+    new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.22, depthWrite:false })
+  );
+  m.position.set(14+i*1.3, 0.55, -3.1+i*0.4);
+  m.scale.set(1.5,0.4,1.5);
+  scene.add(m); mists.push(m);
+}
+
+/* ---------- Voxel clouds ---------- */
+const clouds=[];
+const cloudMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:1 });
+function createCloud(cx,cy,cz){
+  const local=[], sx=ri(4,6), sz=ri(3,4);
+  for(let dx=-sx;dx<=sx;dx++) for(let dy=0;dy<=1;dy++) for(let dz=-sz;dz<=sz;dz++){
+    if ((dx/sx)**2 + (dz/sz)**2 < 1 && chance(0.85)) local.push([dx,dy,dz]);
+  }
+  const mesh = new THREE.InstancedMesh(voxelGeo, cloudMat, local.length);
+  local.forEach((p,i)=>{ dummy.position.set(p[0],p[1],p[2]); dummy.updateMatrix(); mesh.setMatrixAt(i,dummy.matrix); });
+  mesh.position.set(cx,cy,cz); scene.add(mesh);
+  clouds.push({ mesh, speed:0.4+rnd()*0.6 });
+}
+[[-20,30,-15],[0,32,-25],[18,29,5],[-12,31,18],[24,33,-18],[-28,30,8]].forEach(p=>createCloud(...p));
+
+/* ---------- Fireflies ---------- */
+const fireflyData=[];
+const ffGeo = new THREE.BufferGeometry();
+const ffPos = new Float32Array(70*3);
+for(let i=0;i<70;i++){
+  const d={ x:ri(-26,26), y:1.5+rnd()*3, z:ri(-26,26), phase:rnd()*Math.PI*2 };
+  fireflyData.push(d); ffPos.set([d.x,d.y,d.z], i*3);
+}
+ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos,3));
+const firefliesMat = new THREE.PointsMaterial({ color:0xffff66, size:0.38, transparent:true, opacity:0.25, blending:THREE.AdditiveBlending, depthWrite:false });
+const fireflies = new THREE.Points(ffGeo, firefliesMat);
+scene.add(fireflies);
+
+/* ---------- Butterflies ---------- */
+const butterflies=[];
+function createButterfly(color, cx, cz){
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.12,0.5), new THREE.MeshBasicMaterial({color:0x222222}));
+  group.add(body);
+  const wingMat = new THREE.MeshBasicMaterial({ color, side:THREE.DoubleSide });
+  const lg = new THREE.BoxGeometry(0.7,0.06,0.45); lg.translate(-0.38,0,0);
+  const rg = new THREE.BoxGeometry(0.7,0.06,0.45); rg.translate(0.38,0,0);
+  const left = new THREE.Mesh(lg, wingMat), right = new THREE.Mesh(rg, wingMat);
+  group.add(left, right); scene.add(group);
+  butterflies.push({ group, left, right, cx, cz, phase:rnd()*Math.PI*2, speed:0.35+rnd()*0.25 });
+}
+createButterfly(0xff8c42, -14, 14);
+createButterfly(0xff7eb6, 6, 16);
+createButterfly(0xc77dff, -18, -2);
+
+/* ---------- Time of day ---------- */
+const MODES = {
+  day:    { bg:0x87ceeb, hemi:0.85, sky:0xbfefff, ground:0x4a7c3a, sun:2.1, sunColor:0xfff2cc, sunPos:[30,45,20],  exposure:1.0,  torch:6,  cenote:0.55, firefly:0.25 },
+  golden: { bg:0xffa95e, hemi:0.55, sky:0xffd2a0, ground:0x6a4a2a, sun:1.7, sunColor:0xff9a3c, sunPos:[-38,16,26], exposure:1.05, torch:18, cenote:0.8,  firefly:0.65 },
+  night:  { bg:0x0b1026, hemi:0.28, sky:0x334466, ground:0x112211, sun:0.45, sunColor:0xaaccff, sunPos:[-22,36,-16], exposure:1.0,  torch:30, cenote:1.15, firefly:1.0 }
+};
+function setTimeOfDay(mode){
+  const c = MODES[mode]; if(!c) return;
+  scene.background.set(c.bg); scene.fog.color.set(c.bg);
+  hemi.intensity=c.hemi; hemi.color.set(c.sky); hemi.groundColor.set(c.ground);
+  sunLight.intensity=c.sun; sunLight.color.set(c.sunColor); sunLight.position.set(...c.sunPos);
+  renderer.toneMappingExposure=c.exposure;
+  torchLightBase=c.torch; cenoteGlowBase=c.cenote; firefliesMat.opacity=c.firefly;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active', b.dataset.mode===mode));
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click', ()=>setTimeOfDay(b.dataset.mode)));
+
+const rotateBtn = document.getElementById('rotateBtn');
+rotateBtn.addEventListener('click', ()=>{
+  controls.autoRotate = !controls.autoRotate;
+  rotateBtn.classList.toggle('active', controls.autoRotate);
+});
+controls.addEventListener('start', ()=>{
+  if (controls.autoRotate){ controls.autoRotate=false; rotateBtn.classList.remove('active'); }
+});
+const fireflyBtn = document.getElementById('fireflyBtn');
+fireflyBtn.addEventListener('click', ()=>{
+  fireflies.visible = !fireflies.visible;
+  fireflyBtn.classList.toggle('active', fireflies.visible);
+});
+setTimeOfDay('day');
+
+/* ---------- Animation ---------- */
+const clock = new THREE.Clock();
+let fpsFrames=0, fpsTime=0;
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  controls.update();
+
+  for(const f of flames){
+    const s = 0.9 + 0.25*Math.sin(t*11+f.phase) + 0.12*Math.sin(t*27+f.phase*1.7);
+    f.outer.scale.set(s, s*1.22, s);
+    f.inner.scale.set(1.1-s*0.35, 1.1-s*0.35, 1.1-s*0.35);
+    if (f.light) f.light.intensity = torchLightBase * (0.82 + 0.32*Math.sin(t*11+f.phase) + 0.14*Math.sin(t*23+f.phase*2));
+  }
+
+  cenoteWater.material.emissiveIntensity = cenoteGlowBase + Math.sin(t*1.8)*0.22;
+  pondWater.material.emissiveIntensity = 0.35 + Math.sin(t*2.2)*0.1;
+  streamMat.emissiveIntensity = 0.4 + Math.sin(t*2.5)*0.12;
+  cenoteLight.intensity = cenoteGlowBase*18 + Math.sin(t*1.8)*3;
+  waterfallSheet.material.opacity = 0.28 + Math.sin(t*6)*0.08;
+
+  for(const r of ripples){
+    const p = (t*0.35 + r.userData.phase) % 1;
+    r.scale.setScalar(1 + p*4.6);
+    r.material.opacity = 0.55*(1-p);
+  }
+
+  waterParts.forEach((p,i)=>{
+    p.y -= p.speed*dt;
+    if (p.y < 0.15){ p.y = 5.4; p.baseX = 14.3 + rnd()*1.4; p.z = -4.35 + (rnd()-0.5)*0.5; }
+    dummy.position.set(p.baseX + Math.sin(t*8 + p.y*2)*0.08, p.y, p.z);
+    dummy.rotation.set(0,0,0); dummy.scale.setScalar(1);
+    dummy.updateMatrix(); waterfallMesh.setMatrixAt(i, dummy.matrix);
+  });
+  waterfallMesh.instanceMatrix.needsUpdate = true;
+
+  for(const c of clouds){
+    c.mesh.position.x += c.speed*dt;
+    if (c.mesh.position.x > 50) c.mesh.position.x = -50;
+  }
+  mists.forEach((m,i)=>{
+    m.material.opacity = 0.18 + 0.11*Math.sin(t*1.5 + i*2);
+    m.scale.set(1.4+0.3*Math.sin(t+i), 0.4, 1.4+0.3*Math.cos(t*0.8+i));
+  });
+
+  if (fireflies.visible){
+    const arr = ffGeo.attributes.position.array;
+    fireflyData.forEach((d,i)=>{
+      arr[i*3]   = d.x + Math.sin(t*0.7 + d.phase)*1.2;
+      arr[i*3+1] = d.y + Math.sin(t*1.3 + d.phase*2)*0.5;
+      arr[i*3+2] = d.z + Math.cos(t*0.5 + d.phase)*1.2;
+    });
+    ffGeo.attributes.position.needsUpdate = true;
+  }
+  for(const b of butterflies){
+    b.group.position.set(
+      b.cx + Math.sin(t*b.speed + b.phase)*4,
+      1.9 + Math.sin(t*2 + b.phase)*0.4,
+      b.cz + Math.cos(t*b.speed*0.8 + b.phase)*4
+    );
+    b.group.rotation.y = t*b.speed + b.phase;
+    const flap = Math.sin(t*14 + b.phase)*0.55;
+    b.left.rotation.z = flap; b.right.rotation.z = -flap;
+  }
+
+  renderer.render(scene, camera);
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime >= 0.5){
+    document.getElementById('fps').textContent = Math.round(fpsFrames/fpsTime) + ' FPS';
+    fpsFrames=0; fpsTime=0;
+  }
+}
+animate();
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
