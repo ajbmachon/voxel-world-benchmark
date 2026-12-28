@@ -8,7 +8,7 @@ my DGX Spark fleet and Mac.
 
 Every scene is a single self-contained HTML file (needs internet only for the Three.js CDN).
 The landing page at [`index.html`](index.html) is a filterable gallery — filter by **model**, **world**,
-**standard vs looped**, **reasoning effort** (`medium` / `high` / `xhigh`), **status**, free-text search,
+**standard vs looped**, **reasoning effort** (`medium` / `high` / `xhigh` / `max`), **status**, free-text search,
 and sort by tokens, reasoning effort, model or world. Each card shows the reasoning setting used
 (effort + thinking budget where recorded). The status filter defaults to working + repaired
 (pick "all runs (incl. broken)" to see failed generations). The same data is in
@@ -19,6 +19,7 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | Model | Hardware | Variants | Runs | Loads clean |
 |---|---|---|---|---:|
 | **DeepSeek-V4.1-Flash-1214** | 2× DGX Spark (TensorFold, 256k ctx) | standard (reasoning effort not recorded) | 8 worlds | 8/8 |
+| **NemoChonk-Flash-422B Derisked FITQ2 3.5bpw** | 2× DGX Spark (NemoChonk-Engine, 3 requests at once) | thinking on: high & max effort, thinking budget 24,576 | 1 of 16 | 1/1 |
 | **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | 1× DGX Spark (8 streams, 320k ctx) | thinking on: medium & xhigh effort, thinking budget 24,576 | 8 worlds × 2 efforts (in progress) | — |
 | **Qwen4 35B-A3B** | Mac (Sushi STQ, MLX) | standard vs loop ×3 (plus high effort, thinking-cap, CD variants) | 15 | 7/15 |
 | **Qwen3.8-Flash-Next** | 2× DGX Spark (TensorFold) | standard vs loop ×4 (4-pass adapter) | 5 | 1/5 (+1 repaired) |
@@ -39,6 +40,7 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | `inkling_high` | high | 0 (uncapped — Inkling ignores the cap anyway) | 65,536 |
 | `inkling_xhigh` | xhigh | 32,768 | 65,536 |
 | Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
+| NemoChonk-Flash-422B high / max | high / max | 24,576 | 65,536 |
 | DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
 
 `--effort` maps to `reasoning_effort`; `--think N` caps reasoning tokens (0 = uncapped, bench default 32,768).
@@ -100,6 +102,7 @@ index.html                          filterable gallery (data inlined + data/resu
 data/results.json                   every run: model, host, mode, arm, effort, think, world, status, metrics, links
 deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
 muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
+nemochonk-flash-422b/<effort>/<world>/  index.html, preview.png       (high & max)
 qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
 qwen3.8-flash-next/<arm>/<world>/   index.html, shot.png
 inkling-2-mini/<arm>/<world>/       index.html, shot.png

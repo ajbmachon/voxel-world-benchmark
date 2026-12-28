@@ -1150,5 +1150,29 @@
   "voxels": null,
   "href": "muse-glimmer-1.5/xhigh/treehouse-village/index.html",
   "thumb": "muse-glimmer-1.5/xhigh/treehouse-village/preview.png"
+ },
+ {
+  "id": "nemo/high/floating-sky-island",
+  "model": "NemoChonk-Flash-422B Derisked FITQ2 3.5bpw",
+  "family": "nemochonk",
+  "host": "2x DGX Spark (NemoChonk-Engine)",
+  "mode": "standard",
+  "arm": "nemochonk_high",
+  "effort": "high",
+  "think": 24576,
+  "world": "floating-sky-island",
+  "world_title": "Floating Sky Island",
+  "title": "Floating Sky Island (high effort)",
+  "status": "working",
+  "fix": "",
+  "note": "0 console errors",
+  "tokens": 35872,
+  "reasoning": 24576,
+  "wall_s": 1279.6,
+  "html_bytes": 30716,
+  "colours": 670,
+  "voxels": null,
+  "href": "nemochonk-flash-422b/high/floating-sky-island/index.html",
+  "thumb": "nemochonk-flash-422b/high/floating-sky-island/preview.png"
  }
 ]

@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Floating Sky Island — Voxel Art</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0c1a; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; left: 14px; bottom: 12px;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #cfd8ff; opacity: .55; pointer-events: none; user-select: none;
+    letter-spacing: .05em;
+  }
+</style>
+</head>
+<body>
+<div id="hud">drag · orbit &nbsp;|&nbsp; scroll · zoom</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =========================================================
+   1. RENDERER / SCENE / CAMERA
+   ========================================================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x4a3f6b, 0.0032);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 4000);
+camera.position.set(64, 36, 76);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.055;
+controls.minDistance = 26;
+controls.maxDistance = 280;
+controls.maxPolarAngle = Math.PI * 0.95;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+
+/* =========================================================
+   2. SKY DOME (twilight gradient)
+   ========================================================= */
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  fog: false,
+  uniforms: {
+    cTop: { value: new THREE.Color(0x0d1234) },
+    cMid: { value: new THREE.Color(0x6b4a91) },
+    cBot: { value: new THREE.Color(0xffb478) }
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vDir;
+    void main() {
+      vDir = normalize(position);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    varying vec3 vDir;
+    uniform vec3 cTop, cMid, cBot;
+    void main() {
+      float h = vDir.y;
+      vec3 c;
+      if (h >= 0.0) {
+        c = mix(cMid, cTop, pow(clamp(h, 0.0, 1.0), 0.62));
+      } else {
+        c = mix(cMid, cBot, pow(clamp(-h * 2.4, 0.0, 1.0), 0.78));
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 20), skyMat);
+sky.frustumCulled = false;
+scene.add(sky);
+
+/* =========================================================
+   3. LIGHTS
+   ========================================================= */
+scene.add(new THREE.HemisphereLight(0x9db4ff, 0x40304a, 1.05));
+
+const sun = new THREE.DirectionalLight(0xffc38a, 2.6);
+sun.position.set(-95, 115, 75);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -85;
+sun.shadow.camera.right = 85;
+sun.shadow.camera.top = 85;
+sun.shadow.camera.bottom = -85;
+sun.shadow.camera.near = 20;
+sun.shadow.camera.far = 380;
+sun.shadow.bias = -0.0012;
+sun.shadow.normalBias = 0.05;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight(0x7f9bff, 0.75);
+rim.position.set(90, 45, -95);
+scene.add(rim);
+
+/* =========================================================
+   4. VOXEL ENGINE
+   ========================================================= */
+const DIRS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const C = (hex) => new THREE.Color(hex);
+
+function vary(c, amt = 0.15) {
+  const f = 1 + (Math.random() - 0.5) * amt;
+  return new THREE.Color(c.r * f, c.g * f, c.b * f);
+}
+
+class VoxelSet {
+  constructor() { this.map = new Map(); }
+  static k(x, y, z) { return x + ',' + y + ',' + z; }
+  set(x, y, z, c) { this.map.set(VoxelSet.k(x, y, z), { x, y, z, c }); return this; }
+  has(x, y, z) { return this.map.has(VoxelSet.k(x, y, z)); }
+  del(x, y, z) { this.map.delete(VoxelSet.k(x, y, z)); }
+  get size() { return this.map.size; }
+}
+
+function buildMesh(set, opts = {}) {
+  const { cull = true, ao = true, mat = null, castShadow = true, receiveShadow = true } = opts;
+  const items = [];
+  for (const v of set.map.values()) {
+    if (cull) {
+      let enclosed = true;
+      for (let i = 0; i < 6; i++) {
+        const d = DIRS[i];
+        if (!set.has(v.x + d[0], v.y + d[1], v.z + d[2])) { enclosed = false; break; }
+      }
+      if (enclosed) continue;
+    }
+    items.push(v);
+  }
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const material = mat || new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.02 });
+  const mesh = new THREE.InstancedMesh(geo, material, Math.max(items.length, 1));
+  const m = new THREE.Matrix4();
+  const col = new THREE.Color();
+  for (let i = 0; i < items.length; i++) {
+    const v = items[i];
+    m.makeTranslation(v.x, v.y, v.z);
+    mesh.setMatrixAt(i, m);
+    col.copy(v.c);
+    if (ao) {
+      let n = 0;
+      for (let k = 0; k < 6; k++) {
+        const d = DIRS[k];
+        if (set.has(v.x + d[0], v.y + d[1], v.z + d[2])) n++;
+      }
+      col.multiplyScalar(1 - n * 0.075);
+    }
+    mesh.setColorAt(i, col);
+  }
+  mesh.count = items.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/* =========================================================
+   5. NOISE
+   ========================================================= */
+function hash2(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+function noise2(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+function fbm(x, y) {
+  return noise2(x, y) * 0.55
+       + noise2(x * 2.07 + 13.1, y * 2.07 + 7.7) * 0.30
+       + noise2(x * 4.31 + 31.7, y * 4.31 + 19.3) * 0.15;
+}
+
+/* =========================================================
+   6. ISLAND TERRAIN
+   ========================================================= */
+const R = 24;
+const heightMap = new Map();
+const bottomMap = new Map();
+
+function edgeDist(x, z) {
+  const r = Math.hypot(x, z);
+  const n = (fbm(x * 0.08 + 5.2, z * 0.08 + 9.1) - 0.5) * 9;
+  return r + n;
+}
+function topHeight(x, z) {
+  const t = Math.max(0, 1 - edgeDist(x, z) / R);
+  const h = 2 + Math.pow(t, 0.78) * 8 + (fbm(x * 0.16 + 21.3, z * 0.16 + 3.7) - 0.5) * 6;
+  return Math.round(h);
+}
+function bottomDepth(x, z) {
+  const t = Math.max(0, 1 - edgeDist(x, z) / R);
+  const d = -Math.pow(t, 0.62) * 22 - fbm(x * 0.22 + 7.7, z * 0.22 + 17.3) * 5;
+  return Math.round(d);
+}
+
+const PAL = {
+  grass: [0x63c74d, 0x53b03e, 0x7ed957, 0x46a03a, 0x8fe36a, 0x3f8f37].map(C),
+  dirt:  [0x8a6644, 0x7a5838, 0x9b7550, 0x6d4e33].map(C),
+  rock:  [0x6b5b4d, 0x7d6c5b, 0x584a3f, 0x8a7767, 0x4a3f36].map(C),
+  trunk: [0x5c3d26, 0x6b4a2f, 0x4a3120].map(C),
+  leaf:  [0x3f9a35, 0x53b03e, 0x2f7a2a, 0x66c94b, 0x8fe36a].map(C),
+  leafPink: [0xe07ab8, 0xf09ad0, 0xc95fa0, 0xffb3dd].map(C),
+  leafGold: [0xe0b33f, 0xf0cc5a, 0xc99a2e, 0xffe08a].map(C),
+  stone: [0x9a8f80, 0x8a7f70, 0xaaa093, 0x7d7264].map(C),
+  wood:  [0x7a5230, 0x8c6238, 0x684426].map(C),
+  roof:  [0x4a3a7a, 0x5a3f8a, 0x3a2d63].map(C),
+  water: [0x7fdcff, 0x9fe8ff, 0x5fc8f0].map(C),
+  glow:  C(0xffd36b)
+};
+
+const world = new VoxelSet();   // everything static lives here
+
+// ---- carve the island body ----
+for (let x = -R - 3; x <= R + 3; x++) {
+  for (let z = -R - 3; z <= R + 3; z++) {
+    const ed = edgeDist(x, z);
+    if (ed > R) continue;
+    const top = topHeight(x, z);
+    const bot = bottomDepth(x, z);
+    if (top < bot) continue;
+    heightMap.set(`${x},${z}`, top);
+    bottomMap.set(`${x},${z}`, bot);
+
+    for (let y = bot; y <= top; y++) {
+      const depth = top - y;
+      let c;
+      if (depth === 0) {
+        c = vary(pick(PAL.grass), 0.18);
+      } else if (depth <= 2) {
+        c = vary(pick(PAL.dirt), 0.20);
+      } else {
+        const band = ((Math.floor((y + 300) / 3) % PAL.rock.length) + PAL.rock.length) % PAL.rock.length;
+        const shade = 1 - Math.min(1, depth / 28) * 0.42;
+        c = vary(PAL.rock[band], 0.15).multiplyScalar(shade);
+      }
+      world.set(x, y, z, c);
+    }
+  }
+}
+
+// ---- grass fringe: a few voxels spilling over the rim ----
+for (const [k, top] of heightMap) {
+  const [x, z] = k.split(',').map(Number);
+  if (edgeDist(x, z) > R - 1.5 && Math.random() < 0.55) {
+    world.set(x, top + 1, z, vary(pick(PAL.grass), 0.2));
+  }
+}
+
+/* =========================================================
+   7. STRUCTURES
+   ========================================================= */
+function groundAt(x, z) { return heightMap.get(`${x},${z}`); }
+
+function footprintBase(cx, cz, rad) {
+  let min = Infinity, max = -Infinity;
+  const ri = Math.ceil(rad) + 1;
+  for (let dx = -ri; dx <= ri; dx++) {
+    for (let dz = -ri; dz <= ri; dz++) {
+      if (Math.hypot(dx, dz) > rad) continue;
+      const h = groundAt(cx + dx, cz + dz);
+      if (h === undefined) continue;
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+  }
+  if (min === Infinity) return 3;
+  return min;
+}
+
+/* ---------- 7a. Great tower ---------- */
+function addTower(cx, cz, baseY, radius, height, opts = {}) {
+  const stone = PAL.stone, roof = PAL.roof;
+  const H = height;
+
+  for (let y = 0; y < H; y++) {
+    const r = radius * (1 - 0.17 * (y / H));
+    const ri = Math.ceil(r);
+    for (let dx = -ri; dx <= ri; dx++) {
+      for (let dz = -ri; dz <= ri; dz++) {
+        const d = Math.hypot(dx, dz);
+        if (d > r) continue;
+        const band = (Math.floor(y / 2) % 2) ? 0.9 : 1.0;
+        world.set(cx + dx, baseY + y, cz + dz, vary(pick(stone), 0.14).multiplyScalar(band));
+      }
+    }
+  }
+
+  // glowing windows
+  const levels = opts.windows || [0.32, 0.55, 0.76];
+  for (const lvl of levels) {
+    const y = Math.round(H * lvl);
+    const r = radius * (1 - 0.17 * (y / H)) + 0.55;
+    for (let k = 0; k < 4; k++) {
+      const ang = k * Math.PI / 2 + 0.55;
+      const wx = cx + Math.round(Math.cos(ang) * r);
+      const wz = cz + Math.round(Math.sin(ang) * r);
+      world.set(wx, baseY + y, wz, vary(PAL.glow, 0.10));
+      world.set(wx, baseY + y - 1, wz, vary(PAL.glow, 0.10));
+      world.set(wx, baseY + y + 1, wz, vary(PAL.glow, 0.10));
+    }
+  }
+
+  // conical roof
+  const roofH = opts.roofH || 8;
+  for (let y = 0; y < roofH; y++) {
+    const r = (radius + 0.9) * (1 - y / roofH);
+    const ri = Math.ceil(r);
+    for (let dx = -ri; dx <= ri; dx++) {
+      for (let dz = -ri; dz <= ri; dz++) {
+        if (Math.hypot(dx, dz) <= r) {
+          world.set(cx + dx, baseY + H + y, cz + dz, vary(pick(roof), 0.16));
+        }
+      }
+    }
+  }
+  // spire
+  for (let y = 0; y < 5; y++) {
+    world.set(cx, baseY + H + roofH + y, cz, vary(C(0xffcf6b), 0.12));
+  }
+}
+
+const TOWER = { x: -8, z: -6 };
+const towerBase = footprintBase(TOWER.x, TOWER.z, 4.5);
+addTower(TOWER.x, TOWER.z, towerBase - 2, 3.6, 21, { roofH: 9 });
+
+/* ---------- 7b. Ruined tower ---------- */
+(function ruinedTower() {
+  const cx = 11, cz = 7;
+  const baseY = footprintBase(cx, cz, 3.5) - 1;
+  const H = 9;
+  for (let y = 0; y < H; y++) {
+    const r = 2.7 * (1 - 0.1 * (y / H));
+    const ri = Math.ceil(r);
+    for (let dx = -ri; dx <= ri; dx++) {
+      for (let dz = -ri; dz <= ri; dz++) {
+        if (Math.hypot(dx, dz) > r) continue;
+        // crumble the top
+        if (y > H - 4 && Math.random() < 0.55) continue;
+        world.set(cx + dx, baseY + y, cz + dz, vary(pick(PAL.stone), 0.18).multiplyScalar(0.85));
+      }
+    }
+  }
+  // a couple of surviving glowing windows
+  world.set(cx + 2, baseY + 4, cz, vary(PAL.glow, 0.1));
+  world.set(cx - 1, baseY + 6, cz + 2, vary(PAL.glow, 0.1));
+})();
+
+/* ---------- 7c. Windmill ---------- */
+const WINDMILL = { x: 7, z: -11 };
+let windmillSpin = null;
+(function windmill() {
+  const cx = WINDMILL.x, cz = WINDMILL.z;
+  const baseY = footprintBase(cx, cz, 4) - 1;
+  const H = 14;
+
+  for (let y = 0; y < H; y++) {
+    const r = 3.3 - 1.1 * (y / H);
+    const ri = Math.ceil(r);
+    for (let dx = -ri; dx <= ri; dx++) {
+      for (let dz = -ri; dz <= ri; dz++) {
+        if (Math.hypot(dx, dz) > r) continue;
+        const c = (y % 4 === 0) ? pick(PAL.wood) : pick(PAL.stone);
+        world.set(cx + dx, baseY + y, cz + dz, vary(c, 0.16));
+      }
+    }
+  }
+  // little balcony ring
+  for (let a = 0; a < 16; a++) {
+    const ang = a / 16 * Math.PI * 2;
+    const bx = cx + Math.round(Math.cos(ang) * 4.1);
+    const bz = cz + Math.round(Math.sin(ang) * 4.1);
+    world.set(bx, baseY + 8, bz, vary(pick(PAL.wood), 0.15));
+  }
+  // cap
+  for (let y = 0; y < 3; y++) {
+    const r = 2.6 * (1 - y / 3);
+    const ri = Math.ceil(r);
+    for (let dx = -ri; dx <= ri; dx++)
+      for (let dz = -ri; dz <= ri; dz++)
+        if (Math.hypot(dx, dz) <= r)
+          world.set(cx + dx, baseY + H + y, cz + dz, vary(pick(PAL.roof), 0.15));
+  }
+  world.set(cx, baseY + H + 3, cz, vary(C(0xffcf6b), 0.1));
+
+  // --- rotating blades (separate group) ---
+  const bladeSet = new VoxelSet();
+  const woodC = C(0x6b4a2f), sailC = C(0xf0e6cf);
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (let t = 0.5; t <= 8.5; t += 1) {
+      for (let s = -1.7; s <= 1.7; s += 1) {
+        const px = Math.round(ca * t - sa * s);
+        const py = Math.round(sa * t + ca * s);
+        const isSpar = Math.abs(s) < 0.7;
+        const col = isSpar ? woodC : (t > 2 ? sailC : woodC);
+        bladeSet.set(px, py, 0, vary(col, 0.12));
+      }
+    }
+  }
+  const bladeMesh = buildMesh(bladeSet, { cull: false });
+
+  const pivot = new THREE.Group();
+  pivot.position.set(cx, baseY + H - 2, cz);
+  pivot.rotation.y = Math.atan2(cx, cz);
+
+  const spin = new THREE.Group();
+  spin.position.set(0, 0, 3.6);
+  spin.add(bladeMesh);
+  pivot.add(spin);
+  scene.add(pivot);
+  windmillSpin = spin;
+})();
+
+/* ---------- 7d. Dock / pier ---------- */
+let dockEnd = { x: 0, y: 0, z: 0 };
+(function dock() {
+  let edgeX = 0, edgeY = 0;
+  for (let x = 0; x <= R + 8; x++) {
+    const h = heightMap.get(`${x},0`);
+    if (h !== undefined) { edgeX = x; edgeY = h; }
+  }
+  let deckY = edgeY;
+  for (let x = edgeX - 3; x <= edgeX + 2; x++) {
+    for (let z = -2; z <= 2; z++) {
+      const h = heightMap.get(`${x},${z}`);
+      if (h !== undefined && h > deckY) deckY = h;
+    }
+  }
+  deckY += 1;
+
+  const x0 = edgeX - 3, x1 = edgeX + 11;
+  for (let x = x0; x <= x1; x++) {
+    for (let z = -2; z <= 2; z++) {
+      const plank = (Math.floor(z / 1) + 100) % 2;
+      world.set(x, deckY, z, vary(pick(PAL.wood), 0.18).multiplyScalar(plank ? 0.92 : 1.0));
+    }
+  }
+  // posts
+  for (const px of [x0 + 1, edgeX + 3, edgeX + 7, x1]) {
+    for (const pz of [-2, 2]) {
+      for (let y = 1; y <= 6; y++) {
+        world.set(px, deckY - y, pz, vary(pick(PAL.wood), 0.2).multiplyScalar(0.8));
+      }
+    }
+  }
+  // lantern posts at the end
+  for (const pz of [-2, 2]) {
+    world.set(x1, deckY + 1, pz, vary(pick(PAL.wood), 0.15));
+    world.set(x1, deckY + 2, pz, vary(pick(PAL.wood), 0.15));
+    world.set(x1, deckY + 3, pz, vary(PAL.glow, 0.08));
+  }
+  dockEnd = { x: x1, y: deckY, z: 0 };
+})();
+
+/* =========================================================
+   8. TREES, ROOTS, VINES
+   ========================================================= */
+const exclusions = [
+  { x: TOWER.x, z: TOWER.z, r: 8.0 },
+  { x: 11, z: 7, r: 5.5 },
+  { x: WINDMILL.x, z: WINDMILL.z, r: 7.0 },
+  { x: 20, z: 0, r: 6.0 }
+];
+function treeBlocked(x, z) {
+  for (const e of exclusions) if (Math.hypot(x - e.x, z - e.z) < e.r) return true;
+  return false;
+}
+
+function addTree(x, y, z, opts = {}) {
+  const h = opts.h || Math.round(rnd(4, 8));
+  const leafCols = opts.leafCols || PAL.leaf;
+  const rad = opts.rad || rnd(2.6, 4.2);
+  const leanX = rnd(-0.22, 0.22), leanZ = rnd(-0.22, 0.22);
+
+  let cx = x, cz = z;
+  for (let i = 0; i < h; i++) {
+    cx = Math.round(x + leanX * i);
+    cz = Math.round(z + leanZ * i);
+    world.set(cx, y + i, cz, vary(pick(PAL.trunk), 0.22));
+  }
+  const cy = y + h + 1;
+  const R2 = Math.ceil(rad) + 1;
+  for (let dx = -R2; dx <= R2; dx++) {
+    for (let dy = -R2; dy <= R2; dy++) {
+      for (let dz = -R2; dz <= R2; dz++) {
+        const d = Math.hypot(dx, dy * 1.35, dz);
+        const n = fbm((cx + dx) * 0.42 + 3.1, (cz + dz) * 0.42 + dy * 0.35);
+        if (d < rad * (0.72 + n * 0.55)) {
+          world.set(cx + dx, cy + dy, cz + dz, vary(pick(leafCols), 0.30));
+        }
+      }
+    }
+  }
+}
+
+// scatter trees
+let placed = 0, guard = 0;
+while (placed < 18 && guard < 4000) {
+  guard++;
+  const ang = Math.random() * Math.PI * 2;
+  const rr = Math.sqrt(Math.random()) * (R - 5);
+  const x = Math.round(Math.cos(ang) * rr);
+  const z = Math.round(Math.sin(ang) * rr);
+  const top = groundAt(x, z);
+  if (top === undefined) continue;
+  if (treeBlocked(x, z)) continue;
+  if (Math.abs(x) < 4 && Math.abs(z) < 4 && placed > 6) continue;
+
+  const roll = Math.random();
+  const leafCols = roll < 0.16 ? PAL.leafPink : (roll < 0.30 ? PAL.leafGold : PAL.leaf);
+  addTree(x, top + 1, z, { leafCols });
+  placed++;
+}
+
+/* ---------- hanging roots & vines ---------- */
+for (const [k, top] of heightMap) {
+  const [x, z] = k.split(',').map(Number);
+  const ed = edgeDist(x, z);
+  if (ed < R - 6) continue;
+
+  // vines spilling over the rim
+  if (Math.random() < 0.16) {
+    const len = Math.round(rnd(2, 6));
+    for (let i = 1; i <= len; i++) {
+      world.set(x, top - i, z, vary(i % 2 ? C(0x3f7a35) : C(0x5c3d26), 0.25));
+    }
+  }
+  // roots dangling from the underside
+  if (Math.random() < 0.07) {
+    const bot = bottomMap.get(k);
+    if (bot === undefined) continue;
+    const len = Math.round(rnd(3, 11));
+    let rx = x, rz = z;
+    for (let i = 1; i <= len; i++) {
+      if (i > 2 && Math.random() < 0.22) rx += Math.round(rnd(-1, 1));
+      if (i > 2 && Math.random() < 0.22) rz += Math.round(rnd(-1, 1));
+      world.set(rx, bot - i, rz, vary(C(0x4a3320), 0.25));
+    }
+  }
+}
+
+/* =========================================================
+   9. WATERFALLS
+   ========================================================= */
+class Waterfall {
+  constructor(ox, oy, oz, dx, dz, opts = {}) {
+    const count = opts.count || 300;
+    this.drops = [];
+    const perpX = -dz, perpZ = dx;
+    for (let i = 0; i < count; i++) {
+      this.drops.push({
+        u: (Math.random() - 0.5) * 3.4,
+        v: (Math.random() - 0.5) * 1.8,
+        phase: Math.random(),
+        speed: rnd(0.55, 0.9),
+        scale: rnd(0.7, 1.0)
+      });
+    }
+    this.ox = ox; this.oy = oy; this.oz = oz;
+    this.dx = dx; this.dz = dz;
+    this.perpX = perpX; this.perpZ = perpZ;
+    this.fallDist = opts.fallDist || 36;
+    this.outDrift = opts.outDrift || 5;
+
+    const geo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+    const mat = new THREE.MeshStandardMaterial({
+      roughness: 0.18, metalness: 0.15,
+      emissive: new THREE.Color(0x0d3a4d), emissiveIntensity: 1.0
+    });
+    this.mesh = new THREE.InstancedMesh(geo, mat, count);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+
+    const col = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      col.setHSL(0.53 + Math.random() * 0.06, 0.75, 0.55 + Math.random() * 0.28);
+      this.mesh.setColorAt(i, col);
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    scene.add(this.mesh);
+
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+  }
+  update(t) {
+    const m = this._m, q = this._q, p = this._p, s = this._s;
+    for (let i = 0; i < this.drops.length; i++) {
+      const d = this.drops[i];
+      const prog = (t * d.speed + d.phase) % 1;
+      const y = this.oy - prog * this.fallDist;
+      const out = prog * this.outDrift;
+      const x = this.ox + this.dx * out + this.perpX * d.u + this.dx * d.v;
+      const z = this.oz + this.dz * out + this.perpZ * d.u + this.dz * d.v;
+      p.set(x, y, z);
+      const sc = d.scale * (1 - prog * 0.45);
+      s.set(sc, sc * 1.15, sc);
+      m.compose(p, q, s);
+      this.mesh.setMatrixAt(i, m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+const waterfalls = [];
+function findEdge(angle) {
+  const dx = Math.cos(angle), dz = Math.sin(angle);
+  let best = null;
+  for (let r = 0; r <= R + 8; r += 0.5) {
+    const x = Math.round(dx * r), z = Math.round(dz * r);
+    const h = heightMap.get(`${x},${z}`);
+    if (h !== undefined) best = { x, z, y: h };
+  }
+  return best;
+}
+for (const ang of [2.55, 4.15, 5.62]) {
+  const e = findEdge(ang);
+  if (!e) continue;
+  const dx = Math.cos(ang), dz = Math.sin(ang);
+  waterfalls.push(new Waterfall(
+    e.x + dx * 1.5, e.y + 1.5, e.z + dz * 1.5,
+    dx, dz,
+    { count: 320, fallDist: 40, outDrift: 6 }
+  ));
+}
+
+/* =========================================================
+   10. AIRSHIP
+   ========================================================= */
+let propeller = null;
+let shipGroup = null;
+let shipBaseY = 0;
+
+(function buildAirship() {
+  const shipPos = new THREE.Vector3(dockEnd.x + 15, dockEnd.y + 10, 0);
+  shipBaseY = shipPos.y;
+  shipGroup = new THREE.Group();
+  shipGroup.position.copy(shipPos);
+
+  const ship = new VoxelSet();
+  const RX = 9.5, RY = 4.2, RZ = 4.2;
+
+  // balloon shell
+  for (let x = -Math.ceil(RX); x <= Math.ceil(RX); x++) {
+    for (let y = -Math.ceil(RY); y <= Math.ceil(RY); y++) {
+      for (let z = -Math.ceil(RZ); z <= Math.ceil(RZ); z++) {
+        const d = (x * x) / (RX * RX) + (y * y) / (RY * RY) + (z * z) / (RZ * RZ);
+        if (d > 1) continue;
+        if (d < 0.62) continue;                     // hollow shell
+        const stripe = Math.floor((x + RX) / 2) % 2;
+        const c = stripe ? C(0xd94f3d) : C(0xf2e6c8);
+        ship.set(x, y, z, vary(c, 0.10));
+      }
+    }
+  }
+
+  // nose & tail caps
+  for (let x = -11; x <= 11; x++) {
+    const t = Math.abs(x) / 11;
+    if (t > 1) continue;
+    const rr = Math.cos(t * Math.PI / 2) * 2.2;
+    for (let y = -3; y <= 3; y++) {
+      for (let z = -3; z <= 3; z++) {
+        if (Math.hypot(y, z) <= rr && !ship.has(x, y, z)) {
+          ship.set(x, y, z, vary(C(0x8a6a45), 0.12));
+        }
+      }
+    }
+  }
+
+  // gondola
+  const gy = -7;
+  for (let x = -4; x <= 5; x++) {
+    for (let z = -2; z <= 2; z++) {
+      for (let y = 0; y <= 3; y++) {
+        const edge = (Math.abs(x) === 4 || Math.abs(x) === 5 || Math.abs(z) === 2 || y === 0 || y === 3);
+        if (!edge) continue;
+        let c = pick(PAL.wood);
+        if (y === 2 && (Math.abs(z) === 2) && (x % 3 === 0)) c = PAL.glow;
+        ship.set(x, gy + y, z, vary(c, 0.15));
+      }
+    }
+  }
+  // struts connecting gondola to balloon
+  for (const sx of [-3, 4]) {
+    for (const sz of [-1, 1]) {
+      for (let y = gy + 4; y < -3; y++) {
+        ship.set(sx, y, sz, vary(C(0x5c3d26), 0.15));
+      }
+    }
+  }
+
+  // tail fins
+  for (let x = -10; x <= -7; x++) {
+    for (let y = 0; y <= 4; y++) {
+      ship.set(x, y, 0, vary(C(0xb34a3a), 0.12));
+    }
+    for (let z = -3; z <= 3; z++) {
+      if (Math.abs(z) === 3) ship.set(x, 0, z, vary(C(0xb34a3a), 0.12));
+    }
+  }
+
+  // mooring ropes toward the pier
+  const ropeFrom = new THREE.Vector3(3, gy + 3, 0);
+  const ropeTo = new THREE.Vector3(dockEnd.x - shipPos.x, dockEnd.y - shipPos.y + 1, 0);
+  const steps = 26;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = Math.round(ropeFrom.x + (ropeTo.x - ropeFrom.x) * t);
+    const py = Math.round(ropeFrom.y + (ropeTo.y - ropeFrom.y) * t);
+    const pz = Math.round(ropeFrom.z + (ropeTo.z - ropeFrom.z) * t);
+    ship.set(px, py, pz, vary(C(0xd8c9a0), 0.12));
+  }
+
+  const shipMesh = buildMesh(ship, { cull: false });
+  shipGroup.add(shipMesh);
+
+  // propeller
+  const propSet = new VoxelSet();
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI * 2 / 3;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (let t = 0.5; t <= 3.2; t += 0.7) {
+      propSet.set(0, Math.round(sa * t), Math.round(ca * t), vary(C(0xd8c9a0), 0.12));
+    }
+  }
+  propSet.set(0, 0, 0, vary(C(0x8a6a45), 0.1));
+  const propMesh = buildMesh(propSet, { cull: false });
+  const propGroup = new THREE.Group();
+  propGroup.position.set(-11.5, 0, 0);
+  propGroup.add(propMesh);
+  shipGroup.add(propGroup);
+  propeller = propGroup;
+
+  scene.add(shipGroup);
+})();
+
+/* =========================================================
+   11. CLOUDS
+   ========================================================= */
+const clouds = [];
+function makeCloud() {
+  const s = new VoxelSet();
+  const puffs = 5 + ((Math.random() * 5) | 0);
+  const puffData = [];
+  for (let i = 0; i < puffs; i++) {
+    puffData.push({
+      cx: rnd(-9, 9), cy: rnd(-2, 2), cz: rnd(-6, 6),
+      r: rnd(2.4, 4.6)
+    });
+  }
+  for (const p of puffData) {
+    const ri = Math.ceil(p.r) + 1;
+    for (let dx = -ri; dx <= ri; dx++)
+      for (let dy = -ri; dy <= ri; dy++)
+        for (let dz = -ri; dz <= ri; dz++) {
+          const d = Math.hypot(dx - p.cx, dy - p.cy, dz - p.cz);
+          if (d < p.r) {
+            s.set(Math.round(dx), Math.round(dy), Math.round(dz),
+                  vary(C(0xeef2ff), 0.06));
+          }
+        }
+  }
+  return s;
+}
+
+for (let i = 0; i < 14; i++) {
+  const set = makeCloud();
+  const mesh = buildMesh(set, {
+    cull: true,
+    ao: false,
+    castShadow: false,
+    receiveShadow: false,
+    mat: new THREE.MeshStandardMaterial({ roughness: 1.0, metalness: 0.0, emissive: new THREE.Color(0x2a2a44), emissiveIntensity: 0.6 })
+  });
+  const g = new THREE.Group();
+  g.add(mesh);
+  const ang = Math.random() * Math.PI * 2;
+  const dist = rnd(70, 210);
+  g.position.set(Math.cos(ang) * dist, rnd(-70, 45), Math.sin(ang) * dist);
+  const sc = rnd(1.6, 3.4);
+  g.scale.setScalar(sc);
+  g.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(g);
+  clouds.push({ obj: g, speed: rnd(0.4, 1.6) * (Math.random() < 0.5 ? -1 : 1) });
+}
+
+/* =========================================================
+   12. SMALL FLOATING ROCKS
+   ========================================================= */
+const floaters = [];
+function makeMiniIsland(radius) {
+  const s = new VoxelSet();
+  const top = 1;
+  for (let x = -radius - 2; x <= radius + 2; x++) {
+    for (let z = -radius - 2; z <= radius + 2; z++) {
+      const r = Math.hypot(x, z) + (fbm(x * 0.3 + 1, z * 0.3 + 2) - 0.5) * radius * 0.7;
+      if (r > radius) continue;
+      const t = Math.max(0, 1 - r / radius);
+      const topY = Math.round(top + t * 2 + fbm(x * 0.4, z * 0.4) * 2);
+      const botY = Math.round(-Math.pow(t, 0.7) * radius * 1.6);
+      for (let y = botY; y <= topY; y++) {
+        const depth = topY - y;
+        let c;
+        if (depth === 0) c = vary(pick(PAL.grass), 0.2);
+        else if (depth <= 1) c = vary(pick(PAL.dirt), 0.2);
+        else c = vary(pick(PAL.rock), 0.18).multiplyScalar(1 - Math.min(1, depth / (radius * 2)) * 0.4);
+        s.set(x, y, z, c);
+      }
+    }
+  }
+  // a tiny tree on top
+  const h = 3 + ((Math.random() * 3) | 0);
+  for (let i = 0; i < h; i++) s.set(0, top + 2 + i, 0, vary(pick(PAL.trunk), 0.2));
+  for (let dx = -2; dx <= 2; dx++)
+    for (let dy = -1; dy <= 2; dy++)
+      for (let dz = -2; dz <= 2; dz++)
+        if (Math.hypot(dx, dy * 1.3, dz) < 2.3)
+          s.set(dx, top + 2 + h + dy, dz, vary(pick(PAL.leaf), 0.28));
+
+  return s;
+}
+
+for (let i = 0; i < 7; i++) {
+  const rad = rnd(2.5, 5.5);
+  const set = makeMiniIsland(rad);
+  const mesh = buildMesh(set, {});
+  const g = new THREE.Group();
+  g.add(mesh);
+  const ang = (i / 7) * Math.PI * 2 + rnd(-0.4, 0.4);
+  const dist = rnd(36, 62);
+  g.position.set(Math.cos(ang) * dist, rnd(-30, 18), Math.sin(ang) * dist);
+  g.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(g);
+  floaters.push({ obj: g, baseY: g.position.y, phase: Math.random() * Math.PI * 2, amp: rnd(0.6, 1.8), speed: rnd(0.3, 0.7) });
+}
+
+/* =========================================================
+   13. BUILD THE STATIC WORLD MESH
+   ========================================================= */
+const worldMesh = buildMesh(world, {});
+scene.add(worldMesh);
+
+/* =========================================================
+   14. ANIMATION LOOP
+   ========================================================= */
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  // windmill blades
+  if (windmillSpin) windmillSpin.rotation.z += dt * 1.5;
+
+  // airship propeller + gentle bob
+  if (propeller) propeller.rotation.x += dt * 7.5;
+  if (shipGroup) {
+    shipGroup.position.y = shipBaseY + Math.sin(elapsed * 0.7) * 0.45;
+    shipGroup.rotation.z = Math.sin(elapsed * 0.5) * 0.02;
+  }
+
+  // waterfalls
+  for (const wf of waterfalls) wf.update(elapsed);
+
+  // clouds drift
+  for (const c of clouds) {
+    c.obj.position.x += c.speed * dt;
+    if (c.obj.position.x > 260) c.obj.position.x = -260;
+    if (c.obj.position.x < -260) c.obj.position.x = 260;
+  }
+
+  // floating rocks bob
+  for (const f of floaters) {
+    f.obj.position.y = f.baseY + Math.sin(elapsed * f.speed + f.phase) * f.amp;
+    f.obj.rotation.y += dt * 0.08;
+  }
+
+  // slow sky rotation for subtle life
+  sky.rotation.y += dt * 0.004;
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+/* =========================================================
+   15. RESIZE
+   ========================================================= */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
