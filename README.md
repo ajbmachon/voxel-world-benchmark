@@ -40,7 +40,8 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | `inkling_high` | high | 0 (uncapped — Inkling ignores the cap anyway) | 65,536 |
 | `inkling_xhigh` | xhigh | 32,768 | 65,536 |
 | Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
-| NemoChonk-Flash-422B high (6 worlds) | high | 24,576 (every finished run used all of it) | 65,536 |
+| NemoChonk-Flash-422B high, first 3 worlds | high | 24,576 (all three used all of it) | 65,536 |
+| NemoChonk-Flash-422B high, no limit | high | none | none (rest of the 1M window) |
 | NemoChonk-Flash-422B max | max | none | none (rest of the 1M window) |
 | NemoChonk-Flash-422B max, second turn | max | none | none (rest of the 1M window) |
 | DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
@@ -111,7 +112,7 @@ index.html                          filterable gallery (data inlined + data/resu
 data/results.json                   every run: model, host, mode, arm, effort, think, world, status, metrics, links
 deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
 muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
-nemochonk-flash-422b/<run>/<world>/  index.html, preview.png          (high, max, max-second-turn)
+nemochonk-flash-422b/<run>/<world>/  index.html, preview.png          (high, high-no-limit, max, max-second-turn)
 qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
 qwen3.8-flash-next/<arm>/<world>/   index.html, shot.png
 inkling-2-mini/<arm>/<world>/       index.html, shot.png
