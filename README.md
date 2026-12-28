@@ -40,10 +40,19 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | `inkling_high` | high | 0 (uncapped — Inkling ignores the cap anyway) | 65,536 |
 | `inkling_xhigh` | xhigh | 32,768 | 65,536 |
 | Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
-| NemoChonk-Flash-422B high / max | high / max | 24,576 | 65,536 |
+| NemoChonk-Flash-422B high (6 worlds) | high | 24,576 (every finished run used all of it) | 65,536 |
+| NemoChonk-Flash-422B max | max | 65,536 | 114,688 |
+| NemoChonk-Flash-422B max, second turn | max | 65,536 | 114,688 |
 | DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
 
 `--effort` maps to `reasoning_effort`; `--think N` caps reasoning tokens (0 = uncapped, bench default 32,768).
+
+## Second turn: go above and beyond
+
+After NemoChonk's first answer at max effort, the same conversation gets one more message
+([`prompts/second-turn-above-and-beyond.md`](prompts/second-turn-above-and-beyond.md)) asking for a much better version. The model does
+not see its page rendered or any errors. These runs carry the setup **Second turn** in the gallery and are not
+comparable with one-prompt runs.
 
 ## Standard vs looped
 
@@ -102,7 +111,7 @@ index.html                          filterable gallery (data inlined + data/resu
 data/results.json                   every run: model, host, mode, arm, effort, think, world, status, metrics, links
 deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
 muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
-nemochonk-flash-422b/<effort>/<world>/  index.html, preview.png       (high & max)
+nemochonk-flash-422b/<run>/<world>/  index.html, preview.png          (high, max, max-second-turn)
 qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
 qwen3.8-flash-next/<arm>/<world>/   index.html, shot.png
 inkling-2-mini/<arm>/<world>/       index.html, shot.png
