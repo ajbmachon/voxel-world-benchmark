@@ -19,7 +19,7 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | Model | Hardware | Variants | Runs | Loads clean |
 |---|---|---|---|---:|
 | **DeepSeek-V4.1-Flash-1214** | 2× DGX Spark (TensorFold, 256k ctx) | standard (reasoning effort not recorded) | 8 worlds | 8/8 |
-| **NemoChonk-Flash-422B Derisked FITQ2 3.5bpw** | 2× DGX Spark (NemoChonk-Engine, 3 requests at once) | thinking on: high & max effort, thinking budget 24,576 | 2 of 16 | 2/2 |
+| **NemoChonk-Flash-422B Derisked FITQ2 3.5bpw** | 2× DGX Spark (NemoChonk-Engine, 3 requests at once) | thinking on: high & max effort, thinking budget 24,576 | 3 of 16 | 3/3 |
 | **Muse-Glimmer-1.5-30B NVFP4 + DFlash-2** | 1× DGX Spark (8 streams, 320k ctx) | thinking on: medium & xhigh effort, thinking budget 24,576 | 8 worlds × 2 efforts (in progress) | — |
 | **Qwen4 35B-A3B** | Mac (Sushi STQ, MLX) | standard vs loop ×3 (plus high effort, thinking-cap, CD variants) | 15 | 7/15 |
 | **Qwen3.8-Flash-Next** | 2× DGX Spark (TensorFold) | standard vs loop ×4 (4-pass adapter) | 5 | 1/5 (+1 repaired) |

@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mediterranean Cliffside Harbor — Voxel Art</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#08192b; }
+  canvas { display:block; }
+  #hud {
+    position:fixed; left:14px; bottom:12px; color:#eaf6ff;
+    font:12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+    text-shadow:0 1px 4px rgba(0,0,0,.85); pointer-events:none; opacity:.8;
+    letter-spacing:.03em;
+  }
+  #loading {
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:#0b2033; color:#8fe6ff; font:13px ui-monospace, monospace;
+    letter-spacing:.28em; transition:opacity .8s ease; z-index:10;
+  }
+  #loading.hide { opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="loading">BUILDING HARBOR…</div>
+<div id="hud">drag to orbit · scroll to zoom · double-click to auto-rotate</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   1. VOXEL GRID + PALETTE
+   ============================================================ */
+
+const NX = 145, NY = 64, NZ = 145;
+const OX = 72, OZ = 72;
+const SEA = 10;              // water plane sits at y = SEA
+const WATER_Y = SEA;
+
+const grid = new Uint8Array(NX * NY * NZ);
+
+function gi(x, y, z) {
+  const ix = x + OX, iz = z + OZ;
+  if (ix < 0 || ix >= NX || iz < 0 || iz >= NZ || y < 0 || y >= NY) return -1;
+  return (y * NZ + iz) * NX + ix;
+}
+function setV(x, y, z, c) {
+  const i = gi(x, y, z);
+  if (i >= 0) grid[i] = c;
+}
+function getV(x, y, z) {
+  const i = gi(x, y, z);
+  return i < 0 ? 0 : grid[i];
+}
+function hasV(x, y, z) { return getV(x, y, z) !== 0; }
+
+/* ---- palette (index 0 === empty) ---- */
+const PAL = [0];
+function C(hex) { PAL.push(hex); return PAL.length - 1; }
+
+const ROCK   = [C(0x8b7d68), C(0x9c8d76), C(0x776b58), C(0xa89a82), C(0x6f6455)];
+const SAND   = C(0xd8c9a3);
+const SAND2  = C(0xc7b78e);
+const GRASS  = [C(0x8fa05c), C(0x9fae6a), C(0x7d8f4e), C(0xa8b56e), C(0x74854a)];
+const PAVE   = [C(0xd8cdb4), C(0xc8bda3), C(0xbdb298), C(0xd2c7ad)];
+const STONE  = C(0xb9ae94);
+const STONE_D= C(0x8e836b);
+
+const WALLS = [
+  C(0xf7bccb), C(0xfbe6a8), C(0xbfe8d8), C(0xd2c0ee),
+  C(0xffcbaa), C(0xaddcf2), C(0xffa38f), C(0xf6eed8),
+  C(0xd8f0c4), C(0xf3c9e0), C(0xc9e2f7), C(0xffe0b8)
+];
+const ROOFS = [C(0xc4694a), C(0xb85c3e), C(0xd4805c), C(0xa9512f), C(0xcf7355)];
+
+const WIN     = C(0x2b4a6b);
+const WIN_LIT = C(0xffd98a);
+const TRIM    = C(0xfdf6e3);
+const WOOD    = C(0x6b4a2f);
+const WOOD_L  = C(0x8b6239);
+const WOOD_D  = C(0x4a3220);
+const LEAF    = [C(0x2f5d3a), C(0x3f7248), C(0x4f8a4e), C(0x6fa05a), C(0x27492f)];
+const FLOWER  = [C(0xe05a9e), C(0xd94a4a), C(0xffffff), C(0xf2c14e), C(0xb04ad9)];
+const SAIL    = C(0xfdfdf5);
+const SAIL2   = C(0xe8e2d0);
+const LH_WHITE= C(0xf4f4f4);
+const LH_RED  = C(0xc0392b);
+const LH_GLASS= C(0xffe08a);
+const METAL   = C(0x555a63);
+const ROPE    = C(0xb9a06a);
+const AWNING  = [C(0xe8554f), C(0xf5f0e1), C(0x3f8fbf), C(0xf2c14e)];
+
+/* ============================================================
+   2. TERRAIN SHAPE
+   ============================================================ */
+
+function shoreZ(x) {
+  const g1 = 34 * Math.exp(-Math.pow((x + 56) / 19, 2));
+  const g2 = 40 * Math.exp(-Math.pow((x - 54) / 21, 2));
+  return 2 + g1 + g2 + 5 * Math.sin(x * 0.09) + 3 * Math.sin(x * 0.23 + 1.1);
+}
+
+// returns the y index of the highest SOLID voxel at column (x,z)
+function terrainTop(x, z) {
+  const sz  = shoreZ(x);
+  const wob = 2.6 * Math.sin(x * 0.37) * Math.cos(z * 0.21)
+            + 1.6 * Math.sin(x * 0.19 + z * 0.13);
+  const d = sz - z + wob;
+
+  let h;
+  if (d < 0) {
+    // seabed
+    const depth = Math.min(9, Math.floor(-d * 0.45));
+    return Math.max(0, SEA - 1 - depth);
+  }
+
+  const tw = 11 + 3.5 * Math.sin(x * 0.055 + 0.7);
+  let t = Math.floor(d / tw);
+  if (t > 5) t = 5;
+  h = SEA + 1 + t * 6;
+
+  // mountain ridge at the back of the map
+  if (z < -46) {
+    const e = Math.min(15, (-46 - z) * 0.72) * (0.62 + 0.38 * Math.sin(x * 0.13 + 0.5));
+    h += Math.floor(e);
+  }
+
+  // fade land into the sea at the left / right edges
+  const edge = Math.min(1, Math.max(0, (72 - Math.abs(x)) / 11));
+  if (edge < 1) h = Math.floor(SEA - 2 + (h - SEA + 2) * edge);
+
+  return Math.max(0, h);
+}
+
+function rockColor(x, y, z) {
+  const h = (((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0);
+  const band = Math.floor(y / 4) % ROCK.length;
+  if (h % 11 === 0) return ROCK[(band + 2) % ROCK.length];
+  if (h % 7 === 0)  return ROCK[(band + 1) % ROCK.length];
+  return ROCK[band];
+}
+
+/* ============================================================
+   3. TERRAIN GENERATION
+   ============================================================ */
+
+function generateTerrain() {
+  for (let x = -OX; x < NX - OX; x++) {
+    for (let z = -OZ; z < NZ - OZ; z++) {
+      const top = terrainTop(x, z);
+      for (let y = 0; y <= top; y++) {
+        let c;
+        if (y === top) {
+          if (top < SEA) {
+            c = (((x * 7 + z * 13) % 5) === 0) ? SAND2 : SAND;
+          } else if (top === SEA + 1) {
+            c = PAVE[Math.abs(((x >> 1) + (z >> 1)) % PAVE.length)];
+          } else if (top > SEA + 30) {
+            c = ROCK[Math.abs((x * 5 + z * 3) % ROCK.length)];
+          } else {
+            c = GRASS[Math.abs((x * 31 + z * 17) % GRASS.length)];
+          }
+        } else {
+          c = rockColor(x, y, z);
+        }
+        setV(x, y, z, c);
+      }
+    }
+  }
+}
+
+/* ============================================================
+   4. BUILDING HELPERS
+   ============================================================ */
+
+function fillBox(x0, y0, z0, x1, y1, z1, c) {
+  for (let y = y0; y <= y1; y++)
+    for (let z = z0; z <= z1; z++)
+      for (let x = x0; x <= x1; x++) setV(x, y, z, c);
+}
+
+function flatGround(cx, cz, w, d) {
+  const h0 = terrainTop(cx, cz);
+  if (h0 < SEA) return -1;
+  const x0 = cx - (w >> 1), x1 = cx + (w >> 1);
+  const z0 = cz - (d >> 1), z1 = cz + (d >> 1);
+  for (let x = x0; x <= x1; x++)
+    for (let z = z0; z <= z1; z++)
+      if (terrainTop(x, z) !== h0) return -1;
+  return h0;
+}
+
+/* ---- windows / doors on a wall face ---- */
+// dir: 0 = +x wall, 1 = -x wall, 2 = +z wall, 3 = -z wall
+function faceXZ(dir, fixed, a) {
+  if (dir === 0 || dir === 1) return [fixed, a];
+  return [a, fixed];
+}
+
+function addWindow(dir, fixed, a, y, wWide) {
+  // 2 wide x 2 tall window with cream trim
+  for (let k = 0; k < wWide; k++) {
+    const [x, z] = faceXZ(dir, fixed, a + k);
+    setV(x, y,     z, WIN);
+    setV(x, y + 1, z, WIN);
+    setV(x, y - 1, z, TRIM);          // sill
+    setV(x, y + 2, z, TRIM);          // lintel
+  }
+  const [fx, fz] = faceXZ(dir, fixed, a - 1);
+  setV(fx, y, fz, TRIM); setV(fx, y + 1, fz, TRIM);
+  const [bx, bz] = faceXZ(dir, fixed, a + wWide);
+  setV(bx, y, bz, TRIM); setV(bx, y + 1, bz, TRIM);
+}
+
+/* ============================================================
+   5. HOUSES
+   ============================================================ */
+
+const occupied = [];
+
+function rectFree(cx, cz, w, d) {
+  const x0 = cx - (w >> 1) - 2, x1 = cx + (w >> 1) + 2;
+  const z0 = cz - (d >> 1) - 2, z1 = cz + (d >> 1) + 2;
+  for (const r of occupied) {
+    if (x0 <= r.x1 && x1 >= r.x0 && z0 <= r.z1 && z1 >= r.z0) return false;
+  }
+  return true;
+}
+
+function buildHouse(cx, cz, w, d, groundY, wallC, roofC, opt) {
+  const x0 = cx - (w >> 1), x1 = cx + (w >> 1);
+  const z0 = cz - (d >> 1), z1 = cz + (d >> 1);
+  const yb = groundY + 1;
+  const H  = opt.h;
+  const yt = yb + H - 1;
+
+  // foundation fill
+  for (let x = x0; x <= x1; x++)
+    for (let z = z0; z <= z1; z++) {
+      const g = terrainTop(x, z);
+      for (let y = g + 1; y < yb; y++) setV(x, y, z, STONE_D);
+      setV(x, yb - 1, z, STONE);
+    }
+
+  // walls
+  for (let y = yb; y <= yt; y++) {
+    for (let x = x0; x <= x1; x++) { setV(x, y, z0, wallC); setV(x, y, z1, wallC); }
+    for (let z = z0; z <= z1; z++) { setV(x0, y, z, wallC); setV(x1, y, z, wallC); }
+  }
+
+  // corner quoins (slightly darker trim)
+  for (let y = yb; y <= yt; y++) {
+    setV(x0, y, z0, TRIM); setV(x1, y, z0, TRIM);
+    setV(x0, y, z1, TRIM); setV(x1, y, z1, TRIM);
+  }
+
+  // windows
+  const rows = opt.windowRows;
+  for (const ry of rows) {
+    const wy = yb + ry;
+    if (wy + 2 > yt) continue;
+    for (let a = x0 + 2; a <= x1 - 3; a += 4) {
+      if (Math.random() < 0.25) continue;
+      addWindow(2, z1, a, wy, 2);          // front (+z)
+      addWindow(3, z0, a, wy, 2);          // back  (-z)
+    }
+    for (let a = z0 + 2; a <= z1 - 3; a += 4) {
+      if (Math.random() < 0.35) continue;
+      addWindow(0, x1, a, wy, 2);          // right (+x)
+      addWindow(1, x0, a, wy, 2);          // left  (-x)
+    }
+  }
+
+  // door on the sea-facing side
+  const dx = cx - 1;
+  for (let k = 0; k < 2; k++)
+    for (let y = yb; y <= yb + 2; y++)
+      setV(dx + k, y, z1, (y === yb + 2) ? WOOD_D : WOOD);
+  setV(dx - 1, yb + 3, z1, TRIM);
+  setV(dx + 2, yb + 3, z1, TRIM);
+
+  // stepped terracotta roof
+  let rx0 = x0 - 1, rx1 = x1 + 1;
+  let rz0 = z0 - 1, rz1 = z1 + 1;
+  let ry = yt + 1;
+  let layer = 0;
+  while (rx1 >= rx0 && rz1 >= rz0 && ry < NY - 2) {
+    const c1 = ROOFS[(layer + 1) % ROOFS.length];
+    const c2 = roofC;
+    for (let x = rx0; x <= rx1; x++)
+      for (let z = rz0; z <= rz1; z++)
+        setV(x, ry, z, ((x + z + layer) & 1) ? c1 : c2);
+    rx0++; rx1--; rz0++; rz1--;
+    ry++; layer++;
+  }
+
+  // chimney
+  if (opt.chimney) {
+    const chx = x0 + 2, chz = z0 + 2;
+    const chTop = yt + 3;
+    for (let y = yt + 1; y <= chTop; y++) setV(chx, y, chz, ROCK[1]);
+    setV(chx, chTop + 1, chz, STONE_D);
+  }
+
+  // balcony on the front
+  if (opt.balcony) {
+    const by = yb + opt.balconyY;
+    for (let x = x0; x <= x1; x++) {
+      setV(x, by, z1 + 1, WOOD_L);
+      setV(x, by + 1, z1 + 1, ((x + by) & 1) ? TRIM : WOOD);
+    }
+    setV(x0, by + 2, z1 + 1, WOOD); setV(x1, by + 2, z1 + 1, WOOD);
+  }
+
+  // flower boxes under front windows
+  if (opt.flowers) {
+    for (let a = x0 + 2; a <= x1 - 3; a += 4) {
+      const [fx, fz] = faceXZ(2, z1, a);
+      setV(fx, yb + rows[0] - 1, fz, LEAF[2]);
+      setV(fx + 1, yb + rows[0] - 1, fz, FLOWER[Math.abs((a * 7) % FLOWER.length)]);
+    }
+  }
+
+  occupied.push({ x0: x0 - 2, x1: x1 + 2, z0: z0 - 2, z1: z1 + 2 });
+}
+
+/* ============================================================
+   6. STAIRS
+   ============================================================ */
+
+function buildStair(cx, zEdge, yLow, width, steps) {
+  const half = (width - 1) >> 1;
+  for (let i = 0; i < steps; i++) {
+    const y = yLow + i;
+    const z = zEdge + (steps - 1 - i);
+    for (let w = 0; w < width; w++) {
+      const x = cx - half + w;
+      setV(x, y, z, PAVE[(i + w) % PAVE.length]);
+      for (let yy = yLow - 1; yy < y; yy++) setV(x, yy, z, STONE_D);
+    }
+  }
+  // little side rails
+  for (let i = 0; i < steps; i++) {
+    const y = yLow + i;
+    const z = zEdge + (steps - 1 - i);
+    setV(cx - half - 1, y + 1, z, STONE);
+    setV(cx + half + 1, y + 1, z, STONE);
+  }
+}
+
+function generateStairs() {
+  for (let x = -62; x <= 62; x += 6) {
+    if (Math.random() < 0.45) continue;
+    for (let z = -64; z < 66; z++) {
+      const hHere = terrainTop(x, z);
+      const hNext = terrainTop(x, z + 1);
+      if (hHere > SEA + 1 && hNext === hHere - 6 && Math.abs(x) < 66) {
+        if (Math.random() < 0.5) {
+          buildStair(x, z, hNext, 3 + (Math.random() * 3 | 0) * 2, 6);
+        }
+        break;
+      }
+    }
+  }
+}
+
+/* ============================================================
+   7. VEGETATION & PROPS
+   ============================================================ */
+
+function buildCypress(x, z, groundY, height) {
+  for (let y = 0; y < height; y++) {
+    const r = y < height * 0.25 ? 1 : (y > height * 0.85 ? 0 : 0);
+    const c = LEAF[(y >> 1) % LEAF.length];
+    if (r === 1) {
+      setV(x - 1, groundY + 1 + y, z, c);
+      setV(x + 1, groundY + 1 + y, z, c);
+      setV(x, groundY + 1 + y, z - 1, c);
+      setV(x, groundY + 1 + y, z + 1, c);
+    }
+    setV(x, groundY + 1 + y, z, c);
+  }
+  setV(x, groundY, z, WOOD_D);
+}
+
+function buildShrub(x, z, groundY) {
+  const c = LEAF[Math.abs((x * 13 + z * 7) % LEAF.length)];
+  setV(x, groundY + 1, z, c);
+  if (Math.random() < 0.5) setV(x + 1, groundY + 1, z, c);
+  if (Math.random() < 0.5) setV(x, groundY + 1, z + 1, c);
+  if (Math.random() < 0.4) setV(x, groundY + 2, z, LEAF[3]);
+}
+
+function buildPalm(x, z, groundY, h) {
+  for (let y = 0; y < h; y++) setV(x, groundY + 1 + y, z, (y & 1) ? WOOD_L : WOOD);
+  const top = groundY + 1 + h;
+  const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
+  for (const [dx, dz] of dirs) {
+    setV(x + dx, top, z + dz, LEAF[2]);
+    setV(x + dx * 2, top - 1, z + dz * 2, LEAF[1]);
+    setV(x + dx * 3, top - 2, z + dz * 3, LEAF[0]);
+  }
+  setV(x, top + 1, z, LEAF[3]);
+}
+
+function buildCrate(x, y, z) {
+  setV(x, y, z, WOOD_L);
+  setV(x + 1, y, z, WOOD);
+  setV(x, y + 1, z, WOOD);
+  setV(x + 1, y + 1, z, WOOD_L);
+}
+
+function buildBarrel(x, y, z) {
+  setV(x, y, z, WOOD);
+  setV(x, y + 1, z, WOOD_D);
+  setV(x, y + 2, z, WOOD);
+}
+
+function buildMarketStall(x, z, groundY, c) {
+  const y = groundY + 1;
+  for (let dx = 0; dx < 3; dx++)
+    for (let dz = 0; dz < 3; dz++)
+      setV(x + dx, y, z + dz, STONE);
+  for (const [dx, dz] of [[0,0],[2,0],[0,2],[2,2]])
+    for (let yy = 1; yy <= 4; yy++) setV(x + dx, y + yy, z + dz, WOOD);
+  for (let dx = 0; dx < 3; dx++)
+    for (let dz = 0; dz < 3; dz++)
+      setV(x + dx, y + 5, z + dz, ((dx + dz) & 1) ? c : TRIM);
+  setV(x + 1, y + 1, z + 1, FLOWER[0]);
+  setV(x + 1, y + 1, z + 2, FLOWER[3]);
+}
+
+/* ============================================================
+   8. LIGHTHOUSE
+   ============================================================ */
+
+function buildLighthouse(cx, cz) {
+  // rocky spur rising out of the sea
+  const R = 8;
+  for (let y = 0; y <= 26; y++) {
+    const rr = R - y * 0.16 + Math.sin(y * 0.9) * 0.8;
+    for (let x = -R; x <= R; x++)
+      for (let z = -R; z <= R; z++) {
+        const dd = Math.sqrt(x * x + z * z);
+        if (dd <= rr) {
+          const c = (y === 26) ? ROCK[1] : rockColor(cx + x, y, cz + z);
+          setV(cx + x, y, cz + z, c);
+        }
+      }
+  }
+
+  // tower
+  const baseY = 27;
+  const towerH = 17;
+  for (let i = 0; i < towerH; i++) {
+    const y = baseY + i;
+    const r = 3.2 - i * 0.06;
+    for (let x = -4; x <= 4; x++)
+      for (let z = -4; z <= 4; z++) {
+        if (Math.sqrt(x * x + z * z) <= r) {
+          const band = Math.floor(i / 3) % 2;
+          setV(cx + x, y, cz + z, band ? LH_RED : LH_WHITE);
+        }
+      }
+  }
+
+  // gallery
+  const gy = baseY + towerH;
+  for (let x = -5; x <= 5; x++)
+    for (let z = -5; z <= 5; z++) {
+      const dd = Math.sqrt(x * x + z * z);
+      if (dd <= 5) setV(cx + x, gy, cz + z, METAL);
+      if (dd <= 5 && dd > 4) setV(cx + x, gy + 1, cz + z, METAL);
+    }
+
+  // lantern room
+  for (let i = 1; i <= 3; i++)
+    for (let x = -2; x <= 2; x++)
+      for (let z = -2; z <= 2; z++) {
+        const dd = Math.sqrt(x * x + z * z);
+        if (dd <= 2.4) {
+          const edge = dd > 1.5;
+          setV(cx + x, gy + i, cz + z, edge ? LH_GLASS : LH_GLASS);
+        }
+      }
+
+  // roof cone
+  let rr = 3;
+  for (let i = 0; i < 4; i++) {
+    for (let x = -4; x <= 4; x++)
+      for (let z = -4; z <= 4; z++)
+        if (Math.sqrt(x * x + z * z) <= rr) setV(cx + x, gy + 4 + i, cz + z, LH_RED);
+    rr -= 0.75;
+  }
+  setV(cx, gy + 8, cz, METAL);
+}
+
+/* ============================================================
+   9. BUILD THE TOWN
+   ============================================================ */
+
+function buildTown() {
+  // --- houses ---
+  for (let x = -64; x <= 64; x += 8) {
+    for (let z = -66; z <= 60; z += 8) {
+      if (Math.random() < 0.42) continue;
+      const w = 5 + (Math.random() * 3 | 0) * 2;
+      const d = 5 + (Math.random() * 3 | 0) * 2;
+      const g = flatGround(x, z, w, d);
+      if (g < 0) continue;
+      if (g < SEA + 7) continue;              // keep the quay clear
+      if (g > SEA + 34) continue;             // no houses on the mountain
+      if (!rectFree(x, z, w, d)) continue;
+      if (Math.abs(x) > 66 || z < -64 || z > 62) continue;
+
+      const wallC = WALLS[Math.random() * WALLS.length | 0];
+      const roofC = ROOFS[Math.random() * ROOFS.length | 0];
+      const h = 5 + (Math.random() * 4 | 0);
+      const rows = h >= 8 ? [1, 4] : [1];
+      buildHouse(x, z, w, d, g, wallC, roofC, {
+        h,
+        windowRows: rows,
+        chimney: Math.random() < 0.35,
+        balcony: Math.random() < 0.3,
+        balconyY: 3,
+        flowers: Math.random() < 0.5
+      });
+    }
+  }
+
+  // --- stairs between terraces ---
+  generateStairs();
+
+  // --- quay props & market ---
+  for (let i = 0; i < 26; i++) {
+    const x = -60 + Math.random() * 120;
+    const z = 2 + Math.random() * 10;
+    const g = terrainTop(Math.round(x), Math.round(z));
+    if (g !== SEA + 1) continue;
+    if (Math.random() < 0.5) buildCrate(Math.round(x), g + 1, Math.round(z));
+    else buildBarrel(Math.round(x), g + 1, Math.round(z));
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = Math.round(-40 + Math.random() * 80);
+    const z = Math.round(2 + Math.random() * 8);
+    if (terrainTop(x, z) === SEA + 1) {
+      buildMarketStall(x, z, SEA + 1, AWNING[i % AWNING.length]);
+    }
+  }
+
+  // --- vegetation ---
+  for (let i = 0; i < 220; i++) {
+    const x = Math.round(-68 + Math.random() * 136);
+    const z = Math.round(-68 + Math.random() * 130);
+    const g = terrainTop(x, z);
+    if (g < SEA + 1) continue;
+    if (g > SEA + 34) continue;
+    let blocked = false;
+    for (const r of occupied)
+      if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) { blocked = true; break; }
+    if (blocked) continue;
+
+    const r = Math.random();
+    if (r < 0.4) buildCypress(x, z, g, 5 + (Math.random() * 5 | 0));
+    else if (r < 0.62) buildShrub(x, z, g);
+    else if (r < 0.72) buildPalm(x, z, g, 5 + (Math.random() * 4 | 0));
+    else if (r < 0.85) buildShrub(x, z, g);
+  }
+
+  // --- lighthouse on the left headland ---
+  buildLighthouse(-56, 45);
+}
+
+/* ============================================================
+   10. BOATS (separate meshes so they can bob)
+   ============================================================ */
+
+function boatVoxels(scale = 1) {
+  const v = [];
+  const put = (x, y, z, c) => v.push([x, y, z, c]);
+  const L = 9, W = 3;
+
+  // hull
+  for (let i = 0; i < L; i++) {
+    const t = i / (L - 1);
+    const taper = Math.sin(t * Math.PI);
+    const halfW = Math.max(0, Math.round((taper * (W - 1)) / 2));
+    for (let z = -halfW; z <= halfW; z++) {
+      put(i - (L >> 1), 0, z, WOOD_D);
+      put(i - (L >> 1), 1, z, WOOD);
+      if (Math.abs(z) === halfW) put(i - (L >> 1), 2, z, WOOD_L);
+    }
+  }
+  // deck stripe
+  for (let i = 2; i < L - 2; i++)
+    for (let z = -1; z <= 1; z++) put(i - (L >> 1), 2, z, SAIL2);
+
+  // cabin
+  for (let i = -2; i <= 1; i++)
+    for (let z = -1; z <= 1; z++)
+      for (let y = 3; y <= 4; y++) put(i, y, z, TRIM);
+
+  // mast
+  for (let y = 3; y <= 15; y++) put(0, y, 0, WOOD_L);
+
+  // mainsail
+  for (let y = 5; y <= 14; y++) {
+    const w = Math.round((y - 4) * 0.55);
+    for (let z = 1; z <= w; z++) put(0, y, z, SAIL);
+  }
+  // jib
+  for (let y = 6; y <= 13; y++) {
+    const w = Math.round((14 - y) * 0.45);
+    for (let z = -1; z >= -w; z--) put(0, y, z, SAIL2);
+  }
+
+  // flag
+  put(0, 16, 0, LH_RED); put(0, 16, 1, LH_RED); put(0, 16, 2, LH_RED);
+
+  return v;
+}
+
+function makeInstancedMesh(list, castShadow = true) {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    dummy.position.set(v[0], v[1], v[2]);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    col.setHex(PAL[v[3]]);
+    if (v[4] !== undefined) col.multiplyScalar(v[4]);
+    mesh.setColorAt(i, col);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = castShadow;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/* ============================================================
+   11. CLOUDS
+   ============================================================ */
+
+function cloudVoxels(seed) {
+  const v = [];
+  let s = seed;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const puffs = 6 + (rnd() * 5 | 0);
+  for (let i = 0; i < puffs; i++) {
+    const cx = (rnd() - 0.5) * 26;
+    const cy = (rnd() - 0.5) * 3;
+    const cz = (rnd() - 0.5) * 14;
+    const r  = 2 + rnd() * 3;
+    for (let x = -5; x <= 5; x++)
+      for (let y = -3; y <= 3; y++)
+        for (let z = -4; z <= 4; z++) {
+          const d = Math.sqrt(x * x + y * y * 1.8 + z * z);
+          if (d < r) v.push([Math.round(cx + x), Math.round(cy + y), Math.round(cz + z), SAIL]);
+        }
+  }
+  return v;
+}
+
+/* ============================================================
+   12. RUN GENERATION
+   ============================================================ */
+
+generateTerrain();
+buildTown();
+
+/* ---- height texture for the water shader ---- */
+const hmData = new Uint8Array(NX * NZ);
+for (let z = -OZ; z < NZ - OZ; z++) {
+  for (let x = -OX; x < NX - OX; x++) {
+    let top = 0;
+    for (let y = NY - 1; y >= 0; y--) {
+      if (getV(x, y, z)) { top = y + 1; break; }
+    }
+    const ix = x + OX, iz = z + OZ;
+    hmData[iz * NX + ix] = Math.min(255, Math.round(top / 64 * 255));
+  }
+}
+const heightTex = new THREE.DataTexture(hmData, NX, NZ, THREE.RedFormat, THREE.UnsignedByteType);
+heightTex.minFilter = THREE.LinearFilter;
+heightTex.magFilter = THREE.LinearFilter;
+heightTex.wrapS = THREE.ClampToEdgeWrapping;
+heightTex.wrapT = THREE.ClampToEdgeWrapping;
+heightTex.needsUpdate = true;
+
+/* ---- build the main instanced mesh ---- */
+const mainList = [];
+for (let y = 0; y < NY; y++) {
+  for (let z = -OZ; z < NZ - OZ; z++) {
+    for (let x = -OX; x < NX - OX; x++) {
+      const c = getV(x, y, z);
+      if (!c) continue;
+
+      let open = 0;
+      if (!hasV(x + 1, y, z)) open++;
+      if (!hasV(x - 1, y, z)) open++;
+      if (!hasV(x, y + 1, z)) open++;
+      if (!hasV(x, y - 1, z)) open++;
+      if (!hasV(x, y, z + 1)) open++;
+      if (!hasV(x, y, z - 1)) open++;
+      if (open === 0) continue;
+
+      // baked ambient occlusion + height gradient
+      let bright = 0.72 + 0.28 * (open / 6);
+      bright *= 0.94 + 0.06 * Math.min(1, y / 30);
+      if (y < SEA) bright *= 0.82;
+
+      mainList.push([x, y, z, c, bright]);
+    }
+  }
+}
+const mainMesh = makeInstancedMesh(mainList);
+
+/* ============================================================
+   13. THREE.JS SCENE
+   ============================================================ */
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xbcd9ea, 210, 460);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 1200);
+camera.position.set(88, 62, 118);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-2, 20, 4);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 45;
+controls.maxDistance = 320;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minPolarAngle = Math.PI * 0.08;
+controls.minAzimuthAngle = -Math.PI * 0.42;
+controls.maxAzimuthAngle = Math.PI * 0.30;
+controls.autoRotateSpeed = 0.45;
+
+/* ---- sky dome ---- */
+const skyGeo = new THREE.SphereGeometry(700, 32, 20);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    top:    { value: new THREE.Color(0x2f6fb5) },
+    mid:    { value: new THREE.Color(0x8fc4e8) },
+    bottom: { value: new THREE.Color(0xf3d9b8) }
+  },
+  vertexShader: `
+    varying vec3 vPos;
+    void main(){
+      vPos = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+    }`,
+  fragmentShader: `
+    uniform vec3 top; uniform vec3 mid; uniform vec3 bottom;
+    varying vec3 vPos;
+    void main(){
+      float h = normalize(vPos).y;
+      vec3 c = mix(bottom, mid, smoothstep(-0.05, 0.28, h));
+      c = mix(c, top, smoothstep(0.22, 0.85, h));
+      gl_FragColor = vec4(c, 1.0);
+    }`
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+/* ---- lights ---- */
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b5a44, 0.85);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff0d0, 1.65);
+sun.position.set(90, 130, 70);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left   = -130;
+sun.shadow.camera.right  =  130;
+sun.shadow.camera.top    =  130;
+sun.shadow.camera.bottom = -130;
+sun.shadow.camera.near   = 1;
+sun.shadow.camera.far    = 420;
+sun.shadow.bias = -0.0009;
+sun.shadow.normalBias = 0.6;
+scene.add(sun);
+scene.add(sun.target);
+sun.target.position.set(0, 12, 0);
+
+const fill = new THREE.DirectionalLight(0x9fd0ff, 0.35);
+fill.position.set(-80, 40, -60);
+scene.add(fill);
+
+/* ---- main voxel mesh ---- */
+scene.add(mainMesh);
+
+/* ---- water ---- */
+const waterGeo = new THREE.PlaneGeometry(900, 900, 1, 1);
+const waterMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: {
+    uTime:   { value: 0 },
+    uHeight: { value: heightTex },
+    uMin:    { value: new THREE.Vector2(-OX, -OZ) },
+    uSize:   { value: new THREE.Vector2(NX, NZ) }
+  },
+  vertexShader: `
+    varying vec3 vWorld;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorld = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: `
+    uniform float uTime;
+    uniform sampler2D uHeight;
+    uniform vec2 uMin;
+    uniform vec2 uSize;
+    varying vec3 vWorld;
+
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+    void main(){
+      vec2 cell = floor(vWorld.xz);
+      float h = hash(cell);
+
+      vec2 uv = (vWorld.xz - uMin) / uSize;
+      float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+      float th = mix(0.0, texture2D(uHeight, clamp(uv, 0.0, 1.0)).r * 64.0, inside);
+      float depth = 10.0 - th;   // >0 = underwater
+
+      vec3 deep    = vec3(0.020, 0.230, 0.400);
+      vec3 mid     = vec3(0.030, 0.520, 0.620);
+      vec3 shallow = vec3(0.290, 0.870, 0.840);
+
+      vec3 col = mix(deep, mid, smoothstep(9.5, 3.0, depth));
+      col = mix(col, shallow, smoothstep(3.2, 0.0, depth));
+
+      // per-voxel wave brightness
+      float w = sin(uTime * 1.5 + h * 6.2831 + cell.x * 0.35 + cell.y * 0.27);
+      w = w * 0.5 + 0.5;
+      col *= 0.86 + 0.26 * w;
+
+      // voxel grid lines
+      vec2 f = fract(vWorld.xz);
+      float lx = smoothstep(0.0, 0.05, f.x) * smoothstep(1.0, 0.95, f.x);
+      float lz = smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
+      col *= mix(0.80, 1.0, lx * lz);
+
+      // sparkle
+      float sp = pow(max(0.0, sin(uTime * 2.3 + h * 40.0)), 26.0);
+      col += vec3(sp * 0.55);
+
+      // foam at the shoreline
+      float foam = smoothstep(1.7, 0.15, depth)
+                 * (0.45 + 0.55 * sin(uTime * 2.0 + cell.x * 0.7 + cell.y * 0.7));
+      foam = clamp(foam, 0.0, 1.0);
+      col = mix(col, vec3(0.93, 0.98, 1.0), foam * 0.85);
+
+      float alpha = mix(0.94, 0.52, smoothstep(4.5, 0.0, depth));
+      alpha = max(alpha, foam * 0.95);
+
+      gl_FragColor = vec4(col, alpha);
+    }`
+});
+const water = new THREE.Mesh(waterGeo, waterMat);
+water.rotation.x = -Math.PI / 2;
+water.position.y = WATER_Y;
+water.renderOrder = 2;
+scene.add(water);
+
+/* ---- boats ---- */
+const boats = [];
+const boatSpots = [
+  { x: -22, z: 34, s: 1.0, r: 0.5 },
+  { x:  14, z: 46, s: 0.85, r: -0.9 },
+  { x: -40, z: 52, s: 0.9, r: 1.9 },
+  { x:  34, z: 28, s: 0.75, r: 2.7 },
+  { x:   2, z: 62, s: 1.1, r: -0.2 }
+];
+for (const spot of boatSpots) {
+  const m = makeInstancedMesh(boatVoxels());
+  m.scale.setScalar(spot.s);
+  m.position.set(spot.x, WATER_Y + 0.15, spot.z);
+  m.rotation.y = spot.r;
+  scene.add(m);
+  boats.push({ mesh: m, base: WATER_Y + 0.15, phase: Math.random() * Math.PI * 2, rot: spot.r });
+}
+
+/* ---- clouds ---- */
+const cloudMeshes = [];
+for (let i = 0; i < 7; i++) {
+  const m = makeInstancedMesh(cloudVoxels(1000 + i * 97), false);
+  m.position.set(-160 + Math.random() * 320, 62 + Math.random() * 22, -160 + Math.random() * 220);
+  m.scale.setScalar(1.6 + Math.random());
+  scene.add(m);
+  cloudMeshes.push({ mesh: m, speed: 0.6 + Math.random() * 0.9 });
+}
+
+/* ---- lighthouse lamp ---- */
+const lamp = new THREE.PointLight(0xffd27a, 0, 90, 2);
+lamp.position.set(-56, 27 + 17 + 2, 45);
+scene.add(lamp);
+
+/* ============================================================
+   14. ANIMATION LOOP
+   ============================================================ */
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  waterMat.uniforms.uTime.value = t;
+
+  // bobbing boats
+  for (const b of boats) {
+    b.mesh.position.y = b.base + Math.sin(t * 1.1 + b.phase) * 0.35;
+    b.mesh.rotation.z = Math.sin(t * 0.9 + b.phase) * 0.06;
+    b.mesh.rotation.x = Math.cos(t * 1.3 + b.phase) * 0.05;
+  }
+
+  // drifting clouds
+  for (const c of cloudMeshes) {
+    c.mesh.position.x += c.speed * 0.016;
+    if (c.mesh.position.x > 220) c.mesh.position.x = -220;
+  }
+
+  // lighthouse beam
+  const pulse = (Math.sin(t * 1.4) * 0.5 + 0.5);
+  lamp.intensity = 18 + pulse * 42;
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+animate();
+
+/* ============================================================
+   15. UI
+   ============================================================ */
+
+renderer.domElement.addEventListener('dblclick', () => {
+  controls.autoRotate = !controls.autoRotate;
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setTimeout(() => {
+  document.getElementById('loading').classList.add('hide');
+}, 350);
+</script>
+</body>
+</html>
