@@ -177,7 +177,7 @@
       <div class="field"><label for="fq">Search</label><input class="control" type="search" id="fq" placeholder="world, model, setup, hardware…" autocomplete="off"></div>
       <div class="field"><label for="fm">Model</label><select class="control" id="fm"><option value="">All models</option></select></div>
       <div class="field"><label for="fw">World</label><select class="control" id="fw"><option value="">All worlds</option></select></div>
-      <div class="field"><label for="fmode">Setup</label><select class="control" id="fmode"><option value="">Any setup</option><option value="standard">Standard (no loop)</option><option value="looped">Looped (layers repeated)</option><option value="second-turn">Second turn (go above and beyond)</option></select></div>
+      <div class="field"><label for="fmode">Setup</label><select class="control" id="fmode"><option value="">Any setup</option><option value="standard">Standard (no loop)</option><option value="looped">Looped (layers repeated)</option><option value="agent">Agent (checks and fixes its page)</option><option value="agent-second-turn">Agent, second turn (go above and beyond)</option></select></div>
       <div class="field"><label for="feff">Reasoning effort</label><select class="control" id="feff"><option value="">Any effort</option></select></div>
       <div class="field"><label for="fs">Result</label><select class="control" id="fs"><option value="valid">Works (incl. fixed)</option><option value="working">Works as generated</option><option value="repaired">Fixed by hand</option><option value="broken">Does not render</option><option value="">Everything</option></select></div>
     </div>
@@ -228,7 +228,7 @@ $('s-ok').textContent = DATA.filter(d => d.status !== 'broken').length + '/' + D
 
 const EFFORT_TEXT={medium:'reasoning: medium',high:'reasoning: high',xhigh:'reasoning: extra high',max:'reasoning: maximum',default:'reasoning: default (unspecified)',unrecorded:'reasoning effort not recorded'};
 function loopTimes(d){ if(d.mode!=='looped') return null; return /loop4|4-pass/.test(d.arm||'')?4:3; }
-function setupLabel(d){ return d.mode==='second-turn' ? 'second turn: asked to go above and beyond' : d.mode==='looped' ? 'looped '+loopTimes(d)+' times' : 'standard, no loop'; }
+function setupLabel(d){ return d.mode==='agent' ? 'agent: checks and fixes its page' : d.mode==='agent-second-turn' ? 'agent, second turn: go above and beyond' : d.mode==='looped' ? 'looped '+loopTimes(d)+' times' : 'standard, no loop'; }
 const HOST_NAME={
   '2x DGX Spark (NemoChonk-Engine)':'two DGX Spark machines · NemoChonk engine',
   '2x DGX Spark (TensorFold, 256k ctx)':'two DGX Spark machines · TensorFold engine · 256k-token context window',
@@ -290,7 +290,7 @@ function render(){
   // active filter chips
   activechips.innerHTML='';
   const chip = (label)=>{ const s=document.createElement('span'); s.className='chip on'; s.textContent=label; activechips.appendChild(s); };
-  if (fm.value) chip(fm.value); if (fw.value) chip(worldTitle(fw.value)); if (fmode.value) chip({looped:'looped setup','second-turn':'second turn'}[fmode.value]||'standard setup');
+  if (fm.value) chip(fm.value); if (fw.value) chip(worldTitle(fw.value)); if (fmode.value) chip({looped:'looped setup',agent:'agent','agent-second-turn':'agent, second turn'}[fmode.value]||'standard setup');
   if (feff.value) chip('reasoning: '+(EFFORT_NAME[feff.value]||feff.value)); if (fs.value!=='valid') chip(fs.value?STATUS_TEXT[fs.value]||fs.value:'everything'); if (q) chip('"'+fq.value.trim()+'"');
 
   countEl.textContent = rows.length + ' of ' + DATA.length;
@@ -301,7 +301,7 @@ function render(){
     const stMap={working:'ok',repaired:'rep',broken:'bad'};
     const modeBadge = d.mode==='looped'
       ? `<span class="b loop">looped ${loopTimes(d)} times</span>`
-      : `<span class="b stock">${d.mode==='second-turn'?'second turn: go above and beyond':'standard, no loop'}</span>`;
+      : `<span class="b stock">${setupLabel(d)}</span>`;
     const thumb = (d.status!=='broken' && d.thumb)
       ? `<div class="thumb"><img src="${d.thumb}" alt="" loading="lazy"></div>`
       : `<div class="nothumb">${(d.fix||'page did not render').replace(/</g,'&lt;')}</div>`;

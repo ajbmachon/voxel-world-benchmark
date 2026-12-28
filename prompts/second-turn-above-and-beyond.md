@@ -1,1 +1,0 @@
-Great start. Now go above and beyond with this scene: push the design, detail, variety, colour, lighting, atmosphere and life of the world far past your first version, and fix anything in it that looks weak or unfinished. Return the complete, improved scene again as one single HTML file I can paste and open.

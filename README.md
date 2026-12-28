@@ -41,19 +41,18 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | `inkling_xhigh` | xhigh | 32,768 | 65,536 |
 | Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
 | NemoChonk-Flash-422B high, first 3 worlds | high | 24,576 (all three used all of it) | 65,536 |
-| NemoChonk-Flash-422B high, no limit | high | none | none (rest of the 1M window) |
-| NemoChonk-Flash-422B max | max | none | none (rest of the 1M window) |
-| NemoChonk-Flash-422B max, second turn | max | none | none (rest of the 1M window) |
+| NemoChonk-Flash-422B agent (Hermes) | max; sky island also high | none | none |
 | DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
 
 `--effort` maps to `reasoning_effort`; `--think N` caps reasoning tokens (0 = uncapped, bench default 32,768).
 
-## Second turn: go above and beyond
+## Agent runs
 
-After NemoChonk's first answer at max effort, the same conversation gets one more message
-([`prompts/second-turn-above-and-beyond.md`](prompts/second-turn-above-and-beyond.md)) asking for a much better version. The model does
-not see its page rendered or any errors. These runs carry the setup **Second turn** in the gallery and are not
-comparable with one-prompt runs.
+NemoChonk works as an agent in Hermes: one session per world, in its own folder. It writes the page, takes screenshots, looks at
+them and repairs what it sees ([first prompt](prompts/agent-first-turn.md)). Then a second turn in the same session asks it to go
+above and beyond ([second prompt](prompts/agent-second-turn.md)). Both results are kept. The DeepSeek-V4.1 worlds were also built
+by an agent in Hermes, over many hours and with several pushes from a person to improve them. Agent runs are not comparable
+with single answers.
 
 ## Standard vs looped
 
@@ -112,7 +111,7 @@ index.html                          filterable gallery (data inlined + data/resu
 data/results.json                   every run: model, host, mode, arm, effort, think, world, status, metrics, links
 deepseek-v4.1-flash-1214/<world>/   index.html, hero.png, prompt.md   (8 worlds)
 muse-glimmer-1.5/<effort>/<world>/  index.html, preview.png           (medium & xhigh)
-nemochonk-flash-422b/<run>/<world>/  index.html, preview.png          (high, high-no-limit, max, max-second-turn)
+nemochonk-flash-422b/<run>/<world>/  index.html, preview.png          (high, agent-<effort>, agent-<effort>-second-turn)
 qwen4-35b-a3b/<arm>/<world>/        index.html, shot.png
 qwen3.8-flash-next/<arm>/<world>/   index.html, shot.png
 inkling-2-mini/<arm>/<world>/       index.html, shot.png
