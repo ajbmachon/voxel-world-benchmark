@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medieval Castle — Voxel Art</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1a1a24; }
+  canvas { display: block; }
+  #info {
+    position: absolute; top: 12px; left: 12px; z-index: 10;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 12px; letter-spacing: .04em; color: #ffe9c9;
+    background: rgba(20,16,28,.45); padding: 8px 12px; border-radius: 8px;
+    border: 1px solid rgba(255,220,160,.18); pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  #info b { color: #ffd27a; }
+</style>
+</head>
+<body>
+<div id="info"><b>MEDIEVAL CASTLE</b> &nbsp;·&nbsp; drag to orbit · scroll to zoom</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   VOXEL GRID
+   ============================================================ */
+const NX = 128, NZ = 128, NY = 80;
+const X0 = -64, Z0 = -64;
+const grid = new Uint8Array(NX * NZ * NY);
+
+const idx = (x, y, z) => ((y * NZ + (z - Z0)) * NX + (x - X0));
+const inBounds = (x, y, z) =>
+  x >= X0 && x < X0 + NX && z >= Z0 && z < Z0 + NZ && y >= 0 && y < NY;
+
+function set(x, y, z, c) {
+  if (!inBounds(x, y, z)) return;
+  grid[idx(x, y, z)] = c;
+}
+function get(x, y, z) {
+  if (!inBounds(x, y, z)) return 0;
+  return grid[idx(x, y, z)];
+}
+function setIfEmpty(x, y, z, c) {
+  if (!inBounds(x, y, z)) return;
+  if (grid[idx(x, y, z)] === 0) grid[idx(x, y, z)] = c;
+}
+
+/* ============================================================
+   PALETTE
+   ============================================================ */
+const PAL = [null];           // index 0 = empty
+const C = {};
+function def(name, hex) { C[name] = PAL.length; PAL.push(new THREE.Color(hex)); }
+
+def('grass',    0x4e9a3e);
+def('grass2',   0x3f8434);
+def('grass3',   0x63ab4a);
+def('grassDry', 0x8aa84a);
+def('dirt',     0x6b4a2f);
+def('dirt2',    0x54381f);
+def('sand',     0xb8a87a);
+def('stone',    0x8d8d99);
+def('stone2',   0x6f6f7b);
+def('stone3',   0xa9a9b6);
+def('stoneDark',0x55555f);
+def('roof',     0xc0392b);
+def('roof2',    0x93271e);
+def('roofBlue', 0x2e5ea8);
+def('roofBlue2',0x21447c);
+def('wood',     0x7a5230);
+def('wood2',    0x5c3c22);
+def('gold',     0xf2c14e);
+def('water',    0x2f7fbf);
+def('leaf1',    0x2f7a35);
+def('leaf2',    0x3f9440);
+def('leaf3',    0x25602b);
+def('leaf4',    0x55a848);
+def('leaf5',    0x1d4d24);
+def('trunk',    0x5a3a22);
+def('trunk2',   0x452b18);
+def('glow',     0xffd76a);
+def('flame',    0xff9a2e);
+def('flame2',   0xfff0a0);
+def('bannerR',  0xd23b32);
+def('bannerB',  0x3563d6);
+def('bannerP',  0x8a44c8);
+def('bannerG',  0x2f9e5a);
+def('white',    0xe8e8ee);
+def('black',    0x24242c);
+def('iron',     0x3a3a46);
+def('path',     0xb8a173);
+def('rock',     0x7d7d86);
+def('rock2',    0x62626c);
+def('flowerR',  0xe8534a);
+def('flowerY',  0xf5d442);
+def('flowerW',  0xf2f2f2);
+def('flowerP',  0xa96ee0);
+
+const EMISSIVE = new Set([C.glow, C.flame, C.flame2]);
+
+/* ============================================================
+   NOISE
+   ============================================================ */
+function hash2(ix, iz) {
+  let h = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz),     b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+function fbm(x, z) {
+  return ((vnoise(x, z) - 0.5) * 2) * 0.6 +
+         ((vnoise(x * 2.13 + 13.7, z * 2.13 - 4.3) - 0.5) * 2) * 0.3 +
+         ((vnoise(x * 4.31 - 7.1, z * 4.31 + 2.9) - 0.5) * 2) * 0.1;
+}
+const smoothstep = (a, b, t) => {
+  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+};
+
+/* ============================================================
+   TERRAIN PROFILE
+   ============================================================ */
+const WATER_LEVEL = 5;
+
+const PROFILE = [
+  [0, 30], [20, 30], [23, 21], [26, 11], [29, 4],
+  [31, 1], [35, 1], [38, 4], [41, 9], [45, 12],
+  [52, 15], [60, 18], [70, 22], [85, 27]
+];
+
+function profile(r) {
+  for (let i = 0; i < PROFILE.length - 1; i++) {
+    const [r0, h0] = PROFILE[i], [r1, h1] = PROFILE[i + 1];
+    if (r <= r1) {
+      const t = (r - r0) / (r1 - r0);
+      const s = t * t * (3 - 2 * t);
+      return h0 + (h1 - h0) * s;
+    }
+  }
+  return PROFILE[PROFILE.length - 1][1];
+}
+
+function noiseAmp(r) {
+  const t1 = smoothstep(20, 28, r);
+  const t2 = smoothstep(34, 46, r);
+  return t1 * 2.2 + t2 * 3.6;
+}
+
+function terrainH(x, z) {
+  const r = Math.hypot(x, z);
+  const amp = noiseAmp(r);
+  let h = profile(r);
+  if (amp > 0.001) {
+    h += fbm(x * 0.11, z * 0.11) * amp;
+    h += fbm(x * 0.33 + 5.2, z * 0.33 - 3.7) * amp * 0.35;
+  }
+  return Math.round(h);
+}
+
+/* ============================================================
+   BUILD TERRAIN
+   ============================================================ */
+const heightCache = new Int16Array(NX * NZ);
+function hIdx(x, z) { return (z - Z0) * NX + (x - X0); }
+
+for (let z = Z0; z < Z0 + NZ; z++) {
+  for (let x = X0; x < X0 + NX; x++) {
+    const h = Math.max(0, Math.min(NY - 2, terrainH(x, z)));
+    heightCache[hIdx(x, z)] = h;
+
+    // local slope for rocky cliffs
+    const hx = terrainH(x + 1, z) - terrainH(x - 1, z);
+    const hz = terrainH(x, z + 1) - terrainH(x, z - 1);
+    const slope = Math.hypot(hx, hz) * 0.5;
+
+    for (let y = 0; y <= h; y++) {
+      let c;
+      if (y === h) {
+        if (h < WATER_LEVEL + 1) {
+          c = C.sand;
+        } else if (slope > 1.6) {
+          c = (Math.random() < 0.5) ? C.rock : C.rock2;
+        } else {
+          const n = fbm(x * 0.2 + 100, z * 0.2 - 50);
+          c = n > 0.25 ? C.grass3 : (n < -0.25 ? C.grass2 : C.grass);
+          if (Math.random() < 0.06) c = C.grassDry;
+        }
+      } else if (y > h - 3) {
+        c = (Math.random() < 0.5) ? C.dirt : C.dirt2;
+      } else {
+        c = (Math.random() < 0.5) ? C.stone2 : C.stoneDark;
+      }
+      set(x, y, z, c);
+    }
+  }
+}
+
+/* ============================================================
+   WATER
+   ============================================================ */
+for (let z = Z0; z < Z0 + NZ; z++) {
+  for (let x = X0; x < X0 + NX; x++) {
+    const h = heightCache[hIdx(x, z)];
+    if (h < WATER_LEVEL) {
+      for (let y = h + 1; y <= WATER_LEVEL; y++) set(x, y, z, C.water);
+    }
+  }
+}
+
+/* ============================================================
+   CASTLE
+   ============================================================ */
+const GY = 31;               // first free voxel level on the plateau
+const WALL = 11;             // half-extent of curtain wall
+
+function stoneTint(x, y, z) {
+  const n = hash2(x * 31 + y * 7, z * 17 - y * 3);
+  if (n > 0.86) return C.stone3;
+  if (n < 0.14) return C.stone2;
+  return C.stone;
+}
+function roofTint(i, a, b) { return (i % 2 === 0) ? a : b; }
+
+/* ---- curtain wall ---- */
+function buildCurtainWall() {
+  for (let i = -WALL; i <= WALL; i++) {
+    for (let t = 0; t < 2; t++) {
+      for (let y = GY; y <= GY + 12; y++) {
+        const c = stoneTint(i, y, t);
+        set(i, y, -WALL + t, c);
+        set(i, y,  WALL - t, c);
+        set(-WALL + t, y, i, c);
+        set( WALL - t, y, i, c);
+      }
+    }
+  }
+  // crenellations (merlons)
+  for (let i = -WALL; i <= WALL; i++) {
+    if (((i + 40) % 4) < 2) {
+      set(i, GY + 13, -WALL, C.stone);
+      set(i, GY + 13,  WALL, C.stone);
+      set(-WALL, GY + 13, i, C.stone);
+      set( WALL, GY + 13, i, C.stone);
+    }
+  }
+}
+
+/* ---- conical / pyramid roof ---- */
+function coneRoof(cx, cz, y0, radius, height, colA, colB) {
+  for (let i = 0; i < height; i++) {
+    const r = radius * (1 - i / height);
+    const c = roofTint(i, colA, colB);
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        if (Math.hypot(dx, dz) <= r + 0.35) {
+          set(cx + dx, y0 + i, cz + dz, c);
+        }
+      }
+    }
+  }
+  // finial
+  set(cx, y0 + height, cz, C.gold);
+  set(cx, y0 + height + 1, cz, C.gold);
+}
+
+/* ---- round-ish corner tower ---- */
+function cornerTower(cx, cz, h, roofH, colA, colB) {
+  const R = 2;
+  for (let dx = -R; dx <= R; dx++) {
+    for (let dz = -R; dz <= R; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > R + 0.5) continue;
+      const shell = d > R - 1.2;
+      for (let y = GY; y < GY + h; y++) {
+        set(cx + dx, y, cz + dz, shell ? stoneTint(cx + dx, y, cz + dz) : C.stoneDark);
+      }
+    }
+  }
+  // battlement ring
+  for (let dx = -R; dx <= R; dx++) {
+    for (let dz = -R; dz <= R; dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > R - 1.2 && d <= R + 0.5 && ((dx + dz + 20) % 3 !== 0)) {
+        set(cx + dx, GY + h, cz + dz, C.stone);
+      }
+    }
+  }
+  // windows
+  for (let k = 0; k < 3; k++) {
+    const wy = GY + 3 + k * 4;
+    set(cx, wy, cz + R, C.glow);
+    set(cx, wy, cz - R, C.glow);
+    set(cx + R, wy, cz, C.glow);
+    set(cx - R, wy, cz, C.glow);
+  }
+  coneRoof(cx, cz, GY + h + 1, R, roofH, colA, colB);
+}
+
+/* ---- gatehouse ---- */
+function buildGatehouse() {
+  // carve the gate opening through the wall (z = +WALL side)
+  for (let x = -2; x <= 2; x++) {
+    for (let y = GY; y <= GY + 4; y++) {
+      for (let z = WALL - 2; z <= WALL; z++) set(x, y, z, 0);
+    }
+  }
+  for (let x = -1; x <= 1; x++) {
+    for (let z = WALL - 2; z <= WALL; z++) set(x, GY + 5, z, 0);
+  }
+  for (let z = WALL - 2; z <= WALL; z++) set(0, GY + 6, z, 0);
+
+  // gatehouse towers
+  for (const sx of [-4, 4]) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const px = sx + dx, pz = WALL + dz;
+        const shell = Math.abs(dx) === 1 || Math.abs(dz) === 1;
+        for (let y = GY; y < GY + 15; y++) {
+          set(px, y, pz, shell ? stoneTint(px, y, pz) : C.stoneDark);
+        }
+      }
+    }
+    // battlements
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        if ((dx + dz + 10) % 2 === 0) set(sx + dx, GY + 15, WALL + dz, C.stone);
+      }
+    }
+    // window
+    set(sx, GY + 6, WALL + 1, C.glow);
+    set(sx, GY + 10, WALL + 1, C.glow);
+    coneRoof(sx, WALL, GY + 16, 2, 5, C.roof, C.roof2);
+  }
+
+  // wall above the arch
+  for (let x = -3; x <= 3; x++) {
+    for (let y = GY + 7; y <= GY + 12; y++) {
+      for (let z = WALL - 2; z <= WALL; z++) set(x, y, z, stoneTint(x, y, z));
+    }
+  }
+  // arch ring in gold
+  for (let x = -3; x <= 3; x++) set(x, GY + 7, WALL, C.gold);
+
+  // portcullis bars
+  for (let x = -2; x <= 2; x += 2) {
+    for (let y = GY; y <= GY + 4; y++) set(x, y, WALL, C.iron);
+  }
+  for (let y = GY; y <= GY + 4; y += 2) {
+    for (let x = -2; x <= 2; x++) set(x, y, WALL, C.iron);
+  }
+}
+
+/* ---- central keep ---- */
+function buildKeep() {
+  // base block 9x9
+  for (let x = -4; x <= 4; x++) {
+    for (let z = -4; z <= 4; z++) {
+      const shell = Math.abs(x) === 4 || Math.abs(z) === 4;
+      for (let y = GY; y <= GY + 20; y++) {
+        set(x, y, z, shell ? stoneTint(x, y, z) : C.stoneDark);
+      }
+    }
+  }
+  // crenellations
+  for (let x = -4; x <= 4; x++) {
+    for (let z = -4; z <= 4; z++) {
+      if ((Math.abs(x) === 4 || Math.abs(z) === 4) && ((x + z + 20) % 3 !== 0)) {
+        set(x, GY + 21, z, C.stone);
+      }
+    }
+  }
+  // upper block 5x5
+  for (let x = -2; x <= 2; x++) {
+    for (let z = -2; z <= 2; z++) {
+      const shell = Math.abs(x) === 2 || Math.abs(z) === 2;
+      for (let y = GY + 21; y <= GY + 27; y++) {
+        set(x, y, z, shell ? stoneTint(x + 50, y, z) : C.stoneDark);
+      }
+    }
+  }
+  for (let x = -2; x <= 2; x++) {
+    for (let z = -2; z <= 2; z++) {
+      if ((Math.abs(x) === 2 || Math.abs(z) === 2) && ((x + z + 20) % 2 === 0)) {
+        set(x, GY + 28, z, C.stone3);
+      }
+    }
+  }
+  // keep windows (glowing)
+  for (let k = 0; k < 5; k++) {
+    const wy = GY + 3 + k * 4;
+    set(0, wy, 4, C.glow); set(0, wy + 1, 4, C.glow);
+    set(0, wy, -4, C.glow); set(0, wy + 1, -4, C.glow);
+    set(4, wy, 0, C.glow); set(4, wy + 1, 0, C.glow);
+    set(-4, wy, 0, C.glow); set(-4, wy + 1, 0, C.glow);
+  }
+  for (let k = 0; k < 2; k++) {
+    const wy = GY + 23 + k * 3;
+    set(0, wy, 2, C.glow);
+    set(0, wy, -2, C.glow);
+    set(2, wy, 0, C.glow);
+    set(-2, wy, 0, C.glow);
+  }
+  // grand spire
+  coneRoof(0, 0, GY + 29, 4, 10, C.roofBlue, C.roofBlue2);
+}
+
+/* ---- banners ---- */
+function banner(x, y, z, dx, dz, color) {
+  for (let i = 0; i < 6; i++) set(x, y + i, z, C.wood2);
+  for (let j = 1; j <= 4; j++) set(x + dx * j, y + 5, z + dz * j, C.wood2);
+  for (let j = 1; j <= 4; j++) {
+    for (let k = 1; k <= 3; k++) {
+      set(x + dx * j, y + 5 - k, z + dz * j, color);
+    }
+  }
+  // little gold tip
+  set(x + dx * 4, y + 2, z + dz * 4, C.gold);
+}
+
+/* ---- torches ---- */
+function torch(x, y, z) {
+  set(x, y, z, C.wood2);
+  set(x, y + 1, z, C.wood2);
+  set(x, y + 2, z, C.flame);
+  set(x, y + 3, z, C.flame2);
+}
+
+/* ---- assemble the castle ---- */
+buildCurtainWall();
+cornerTower(-WALL, -WALL, 16, 7, C.roof, C.roof2);
+cornerTower( WALL, -WALL, 16, 7, C.roof, C.roof2);
+cornerTower(-WALL,  WALL, 16, 7, C.roofBlue, C.roofBlue2);
+cornerTower( WALL,  WALL, 16, 7, C.roofBlue, C.roofBlue2);
+buildGatehouse();
+buildKeep();
+
+// courtyard floor
+for (let x = -WALL + 1; x <= WALL - 1; x++) {
+  for (let z = -WALL + 1; z <= WALL - 1; z++) {
+    if (get(x, GY - 1, z) !== 0) set(x, GY - 1, z, (x + z) % 2 === 0 ? C.stone2 : C.stone);
+  }
+}
+
+// banners on the towers
+banner(-WALL + 2, GY + 18, -WALL + 2, 1, 0, C.bannerR);
+banner( WALL - 2, GY + 18, -WALL + 2, -1, 0, C.bannerB);
+banner(-WALL + 2, GY + 18,  WALL - 2, 1, 0, C.bannerG);
+banner( WALL - 2, GY + 18,  WALL - 2, -1, 0, C.bannerP);
+
+// banners on the keep
+banner(-3, GY + 28, -3, 1, 0, C.bannerR);
+banner( 3, GY + 28, -3, -1, 0, C.bannerB);
+banner(-3, GY + 28,  3, 1, 0, C.bannerP);
+banner( 3, GY + 28,  3, -1, 0, C.bannerG);
+
+// banners flanking the gate
+banner(-5, GY + 8, WALL + 1, -1, 0, C.bannerB);
+banner( 5, GY + 8, WALL + 1,  1, 0, C.bannerR);
+
+// torches along the walls & gate
+for (let i = -8; i <= 8; i += 4) {
+  torch(i, GY + 1, WALL + 1);
+  torch(i, GY + 1, -WALL - 1);
+  torch(WALL + 1, GY + 1, i);
+  torch(-WALL - 1, GY + 1, i);
+}
+torch(-2, GY + 1, WALL + 1);
+torch( 2, GY + 1, WALL + 1);
+torch(-5, GY + 1, WALL + 1);
+torch( 5, GY + 1, WALL + 1);
+
+/* ============================================================
+   PATH + BRIDGE
+   ============================================================ */
+// find the water gap along +z
+let zb0 = 0, zb1 = 0;
+for (let z = 10; z < 64; z++) {
+  const h = terrainH(0, z);
+  if (h < WATER_LEVEL) { if (!zb0) zb0 = z; zb1 = z; }
+}
+
+// dirt path down the hill
+for (let z = 12; z <= 64; z++) {
+  for (let x = -2; x <= 2; x++) {
+    const h = terrainH(x, z);
+    if (h >= WATER_LEVEL - 1) {
+      set(x, h, z, C.path);
+      set(x, h + 1, z, 0);
+    }
+  }
+}
+
+// wooden bridge over the moat
+function buildBridge(z0, z1) {
+  const deckY = WATER_LEVEL + 2;
+  for (let z = z0; z <= z1; z++) {
+    for (let x = -2; x <= 2; x++) {
+      set(x, deckY, z, (x === 0 || z % 2 === 0) ? C.wood : C.wood2);
+    }
+    // railings
+    set(-2, deckY + 1, z, C.wood);
+    set( 2, deckY + 1, z, C.wood);
+    if (z % 2 === 0) {
+      set(-2, deckY + 2, z, C.wood2);
+      set( 2, deckY + 2, z, C.wood2);
+    }
+  }
+  // piers
+  for (let z = z0 + 2; z <= z1 - 2; z += 4) {
+    for (const x of [-2, 2]) {
+      const h = terrainH(x, z);
+      for (let y = h + 1; y < deckY; y++) set(x, y, z, C.stone2);
+      set(x, deckY - 1, z, C.stone);
+    }
+  }
+  // entry / exit posts
+  set(-2, deckY + 1, z0, C.gold);
+  set( 2, deckY + 1, z0, C.gold);
+}
+if (zb0 > 0) buildBridge(Math.max(12, zb0 - 2), zb1 + 2);
+
+/* ============================================================
+   TREES
+   ============================================================ */
+function leafPick() {
+  const r = Math.random();
+  if (r < 0.32) return C.leaf1;
+  if (r < 0.58) return C.leaf2;
+  if (r < 0.78) return C.leaf4;
+  if (r < 0.93) return C.leaf3;
+  return C.leaf5;
+}
+
+function broadleafTree(x, z, y) {
+  const h = 4 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < h; i++) set(x, y + i, z, (i % 3 === 0) ? C.trunk2 : C.trunk);
+  const cy = y + h;
+  const R = 2 + Math.random() * 1.6;
+  for (let dx = -4; dx <= 4; dx++) {
+    for (let dy = -2; dy <= 4; dy++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        const d = Math.hypot(dx, dy * 1.25, dz);
+        if (d <= R && Math.random() > 0.12) {
+          setIfEmpty(x + dx, cy + dy, z + dz, leafPick());
+        }
+      }
+    }
+  }
+}
+
+function pineTree(x, z, y) {
+  const h = 7 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < 3; i++) set(x, y + i, z, C.trunk2);
+  for (let i = 0; i < h; i++) {
+    const r = Math.max(0, (h - i) * 0.55 - 1.1);
+    const yy = y + 3 + i;
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        if (Math.hypot(dx, dz) <= r) setIfEmpty(x + dx, yy, z + dz, leafPick());
+      }
+    }
+  }
+}
+
+function nearPath(x, z) {
+  return Math.abs(x) < 5 && z > 8;
+}
+
+let placed = 0, attempts = 0;
+while (placed < 420 && attempts < 6000) {
+  attempts++;
+  const x = Math.floor(Math.random() * (NX - 8)) + X0 + 4;
+  const z = Math.floor(Math.random() * (NZ - 8)) + Z0 + 4;
+  const r = Math.hypot(x, z);
+  if (r < 42) continue;
+  if (nearPath(x, z)) continue;
+  const h = terrainH(x, z);
+  if (h <= WATER_LEVEL + 1) continue;
+  if (get(x, h, z) === C.path) continue;
+
+  if (Math.random() < 0.45) pineTree(x, z, h + 1);
+  else broadleafTree(x, z, h + 1);
+  placed++;
+}
+
+// a few trees on the castle hill slope
+for (let i = 0; i < 40; i++) {
+  const a = Math.random() * Math.PI * 2;
+  const r = 22 + Math.random() * 7;
+  const x = Math.round(Math.cos(a) * r);
+  const z = Math.round(Math.sin(a) * r);
+  if (nearPath(x, z)) continue;
+  const h = terrainH(x, z);
+  if (h <= WATER_LEVEL) continue;
+  broadleafTree(x, z, h + 1);
+}
+
+/* ============================================================
+   ROCKS, BUSHES, FLOWERS
+   ============================================================ */
+for (let i = 0; i < 700; i++) {
+  const x = Math.floor(Math.random() * NX) + X0;
+  const z = Math.floor(Math.random() * NZ) + Z0;
+  const r = Math.hypot(x, z);
+  if (r < 21) continue;
+  const h = terrainH(x, z);
+  if (h <= WATER_LEVEL) continue;
+  const roll = Math.random();
+  if (roll < 0.42) {
+    // flower
+    const fl = [C.flowerR, C.flowerY, C.flowerW, C.flowerP][Math.floor(Math.random() * 4)];
+    setIfEmpty(x, h + 1, z, fl);
+  } else if (roll < 0.72) {
+    // bush
+    setIfEmpty(x, h + 1, z, leafPick());
+    setIfEmpty(x + 1, h + 1, z, leafPick());
+    setIfEmpty(x, h + 1, z + 1, leafPick());
+    setIfEmpty(x + 1, h + 2, z, leafPick());
+  } else if (roll < 0.9) {
+    // rock
+    setIfEmpty(x, h + 1, z, C.rock);
+    setIfEmpty(x + 1, h + 1, z, C.rock2);
+    setIfEmpty(x, h + 2, z, C.rock);
+  } else {
+    // tall grass tuft
+    setIfEmpty(x, h + 1, z, C.grassDry);
+  }
+}
+
+/* ============================================================
+   FLOATING CLOUDS
+   ============================================================ */
+for (let i = 0; i < 14; i++) {
+  const cx = (Math.random() - 0.5) * 220;
+  const cz = (Math.random() - 0.5) * 220;
+  const cy = 62 + Math.random() * 14;
+  const w = 5 + Math.random() * 6;
+  const d = 4 + Math.random() * 5;
+  for (let dx = -w; dx <= w; dx++) {
+    for (let dz = -d; dz <= d; dz++) {
+      for (let dy = 0; dy <= 2; dy++) {
+        const dd = Math.hypot(dx / w, dz / d, dy / 2.2);
+        if (dd < 1 && Math.random() > 0.08) {
+          // world offset is applied later; clouds live in a separate group
+        }
+      }
+    }
+  }
+}
+
+/* ============================================================
+   MESH BUILDING
+   ============================================================ */
+const FACE_DEFS = [
+  // +X
+  { n: [1, 0, 0], d: [1, 0, 0], v: [[1,0,0],[1,1,0],[1,1,1],[1,0,1]] },
+  // -X
+  { n: [-1, 0, 0], d: [-1, 0, 0], v: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]] },
+  // +Y
+  { n: [0, 1, 0], d: [0, 1, 0], v: [[0,1,0],[0,1,1],[1,1,1],[1,1,0]] },
+  // -Y
+  { n: [0, -1, 0], d: [0, -1, 0], v: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]] },
+  // +Z
+  { n: [0, 0, 1], d: [0, 0, 1], v: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]] },
+  // -Z
+  { n: [0, 0, -1], d: [0, 0, -1], v: [[0,0,0],[0,1,0],[1,1,0],[1,0,0]] },
+];
+
+const solidPos = [], solidNrm = [], solidCol = [];
+const emisPos = [], emisNrm = [], emisCol = [];
+const watPos = [], watNrm = [], watCol = [];
+
+const OFFX = 64, OFFZ = 64;
+
+function emit(arrPos, arrNrm, arrCol, x, y, z, f, color) {
+  const px = x - OFFX, py = y, pz = z - OFFZ;
+  const [ax, ay, az] = f.v[0];
+  const [bx, by, bz] = f.v[1];
+  const [cx, cy, cz] = f.v[2];
+  const [dx, dy, dz] = f.v[3];
+  const P = [
+    [px + ax, py + ay, pz + az],
+    [px + bx, py + by, pz + bz],
+    [px + cx, py + cy, pz + cz],
+    [px + dx, py + dy, pz + dz],
+  ];
+  const tri = [0, 1, 2, 0, 2, 3];
+  for (const i of tri) {
+    arrPos.push(P[i][0], P[i][1], P[i][2]);
+    arrNrm.push(f.n[0], f.n[1], f.n[2]);
+    arrCol.push(color.r, color.g, color.b);
+  }
+}
+
+const tmpColor = new THREE.Color();
+
+for (let y = 0; y < NY; y++) {
+  for (let z = Z0; z < Z0 + NZ; z++) {
+    for (let x = X0; x < X0 + NX; x++) {
+      const p = get(x, y, z);
+      if (p === 0) continue;
+
+      const isWater = (p === C.water);
+      const base = PAL[p];
+
+      // per-voxel brightness jitter for texture
+      const jit = 0.90 + hash2(x * 13 + y * 7, z * 19 - y * 5) * 0.20;
+      tmpColor.copy(base).multiplyScalar(jit);
+
+      const targetPos = isWater ? watPos : (EMISSIVE.has(p) ? emisPos : solidPos);
+      const targetNrm = isWater ? watNrm : (EMISSIVE.has(p) ? emisNrm : solidNrm);
+      const targetCol = isWater ? watCol : (EMISSIVE.has(p) ? emisCol : solidCol);
+
+      for (const f of FACE_DEFS) {
+        const nx = x + f.d[0], ny = y + f.d[1], nz = z + f.d[2];
+        const nb = get(nx, ny, nz);
+
+        if (isWater) {
+          // water only renders faces exposed to air
+          if (nb !== 0) continue;
+        } else {
+          // solids render faces exposed to air or water
+          if (nb !== 0 && nb !== C.water) continue;
+        }
+        emit(targetPos, targetNrm, targetCol, x, y, z, f, tmpColor);
+      }
+    }
+  }
+}
+
+function makeGeom(pos, nrm, col) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
+console.log('solid faces:', solidPos.length / 18,
+            'emissive:', emisPos.length / 18,
+            'water:', watPos.length / 18);
+
+/* ============================================================
+   SCENE
+   ============================================================ */
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xf0c9a0, 190, 380);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 1200);
+camera.position.set(96, 82, 112);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+/* ---- sky dome ---- */
+const skyGeo = new THREE.SphereGeometry(600, 32, 20);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    topColor:    { value: new THREE.Color(0x2e5aa8) },
+    midColor:    { value: new THREE.Color(0x7fb2e8) },
+    botColor:    { value: new THREE.Color(0xffc98a) },
+    sunDir:      { value: new THREE.Vector3(0.55, 0.28, 0.78).normalize() }
+  },
+  vertexShader: `
+    varying vec3 vDir;
+    void main() {
+      vDir = normalize(position);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 topColor, midColor, botColor, sunDir;
+    varying vec3 vDir;
+    void main() {
+      float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 col = mix(botColor, midColor, smoothstep(0.45, 0.62, h));
+      col = mix(col, topColor, smoothstep(0.60, 0.95, h));
+      float sun = pow(max(dot(normalize(vDir), sunDir), 0.0), 64.0);
+      float halo = pow(max(dot(normalize(vDir), sunDir), 0.0), 6.0);
+      col += vec3(1.0, 0.85, 0.55) * sun * 1.6;
+      col += vec3(1.0, 0.72, 0.42) * halo * 0.35;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+/* ---- lights ---- */
+const hemi = new THREE.HemisphereLight(0xa8d0ff, 0x4a6b3a, 1.15);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.1);
+sun.position.set(70, 110, 90);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -90;
+sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 90;
+sun.shadow.camera.bottom = -90;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 320;
+sun.shadow.bias = -0.0012;
+sun.shadow.normalBias = 0.6;
+scene.add(sun);
+scene.add(sun.target);
+sun.target.position.set(0, 30, 0);
+
+const fill = new THREE.DirectionalLight(0x7fa8e0, 0.45);
+fill.position.set(-80, 40, -60);
+scene.add(fill);
+
+/* ---- solid mesh ---- */
+const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const solidMesh = new THREE.Mesh(makeGeom(solidPos, solidNrm, solidCol), solidMat);
+solidMesh.castShadow = true;
+solidMesh.receiveShadow = true;
+scene.add(solidMesh);
+
+/* ---- emissive mesh ---- */
+const emisMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+const emisMesh = new THREE.Mesh(makeGeom(emisPos, emisNrm, emisCol), emisMat);
+scene.add(emisMesh);
+
+/* ---- water mesh ---- */
+const waterMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: {
+    uTime: { value: 0 },
+    uDeep: { value: new THREE.Color(0x1c4f86) },
+    uShallow: { value: new THREE.Color(0x63b8e8) },
+    uSky: { value: new THREE.Color(0xffd9a8) }
+  },
+  vertexShader: `
+    uniform float uTime;
+    varying vec3 vWPos;
+    varying vec3 vNrm;
+    void main() {
+      vec3 p = position;
+      float w = sin(p.x * 0.42 + uTime * 1.4) * 0.22
+              + cos(p.z * 0.37 - uTime * 1.1) * 0.22
+              + sin((p.x + p.z) * 0.23 + uTime * 0.9) * 0.14;
+      p.y += w;
+      vWPos = p;
+      vNrm = normal;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform vec3 uDeep, uShallow, uSky;
+    varying vec3 vWPos;
+    varying vec3 vNrm;
+    void main() {
+      float f = 0.5 + 0.5 * sin(vWPos.x * 0.55 + vWPos.z * 0.42 + uTime * 1.6);
+      float g = 0.5 + 0.5 * cos(vWPos.x * 0.31 - vWPos.z * 0.51 - uTime * 1.1);
+      vec3 col = mix(uDeep, uShallow, f * 0.7 + g * 0.3);
+      // sky reflection
+      col = mix(col, uSky, 0.18 + 0.18 * f);
+      // sparkle
+      float sp = pow(max(0.0, sin(vWPos.x * 1.7 + uTime * 2.3) * cos(vWPos.z * 1.9 - uTime * 1.9)), 12.0);
+      col += vec3(sp * 0.9, sp * 0.85, sp * 0.7);
+      gl_FragColor = vec4(col, 0.86);
+    }
+  `
+});
+const waterMesh = new THREE.Mesh(makeGeom(watPos, watNrm, watCol), waterMat);
+waterMesh.renderOrder = 2;
+scene.add(waterMesh);
+
+/* ---- voxel clouds ---- */
+const cloudGroup = new THREE.Group();
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8899bb, emissiveIntensity: 0.35 });
+const cloudGeo = new THREE.BoxGeometry(1, 1, 1);
+for (let i = 0; i < 16; i++) {
+  const cx = (Math.random() - 0.5) * 300;
+  const cz = (Math.random() - 0.5) * 300;
+  const cy = 78 + Math.random() * 22;
+  const w = 5 + Math.random() * 7;
+  const d = 4 + Math.random() * 6;
+  const count = 14 + Math.floor(Math.random() * 12);
+  const inst = new THREE.InstancedMesh(cloudGeo, cloudMat, count);
+  const m = new THREE.Matrix4();
+  for (let k = 0; k < count; k++) {
+    const px = cx + (Math.random() - 0.5) * w * 2;
+    const pz = cz + (Math.random() - 0.5) * d * 2;
+    const py = cy + (Math.random() - 0.5) * 2.5;
+    const s = 2.5 + Math.random() * 2.5;
+    m.makeTranslation(px, py, pz);
+    m.scale(new THREE.Vector3(s, s * 0.7, s));
+    inst.setMatrixAt(k, m);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  cloudGroup.add(inst);
+}
+scene.add(cloudGroup);
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 34, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 40;
+controls.maxDistance = 260;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+controls.update();
+
+/* ============================================================
+   RESIZE + LOOP
+   ============================================================ */
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  waterMat.uniforms.uTime.value = t;
+  cloudGroup.rotation.y = t * 0.004;
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

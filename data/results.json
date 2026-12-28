@@ -1174,5 +1174,29 @@
   "voxels": null,
   "href": "nemochonk-flash-422b/high/floating-sky-island/index.html",
   "thumb": "nemochonk-flash-422b/high/floating-sky-island/preview.png"
+ },
+ {
+  "id": "nemo/high/medieval-castle",
+  "model": "NemoChonk-Flash-422B Derisked FITQ2 3.5bpw",
+  "family": "nemochonk",
+  "host": "2x DGX Spark (NemoChonk-Engine)",
+  "mode": "standard",
+  "arm": "nemochonk_high",
+  "effort": "high",
+  "think": 24576,
+  "world": "medieval-castle",
+  "world_title": "Medieval Castle",
+  "title": "Medieval Castle (high effort)",
+  "status": "working",
+  "fix": "",
+  "note": "0 console errors",
+  "tokens": 36312,
+  "reasoning": 24576,
+  "wall_s": 1335.4,
+  "html_bytes": 30112,
+  "colours": 665,
+  "voxels": null,
+  "href": "nemochonk-flash-422b/high/medieval-castle/index.html",
+  "thumb": "nemochonk-flash-422b/high/medieval-castle/preview.png"
  }
 ]
