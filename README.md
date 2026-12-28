@@ -41,8 +41,8 @@ and sort by tokens, reasoning effort, model or world. Each card shows the reason
 | `inkling_xhigh` | xhigh | 32,768 | 65,536 |
 | Muse-Glimmer-1.5 medium / xhigh | medium / xhigh | 24,576 | 65,536 |
 | NemoChonk-Flash-422B high (6 worlds) | high | 24,576 (every finished run used all of it) | 65,536 |
-| NemoChonk-Flash-422B max | max | 65,536 | 114,688 |
-| NemoChonk-Flash-422B max, second turn | max | 65,536 | 114,688 |
+| NemoChonk-Flash-422B max | max | none | none (rest of the 1M window) |
+| NemoChonk-Flash-422B max, second turn | max | none | none (rest of the 1M window) |
 | DeepSeek-V4.1-Flash-1214 | not recorded | — | — |
 
 `--effort` maps to `reasoning_effort`; `--think N` caps reasoning tokens (0 = uncapped, bench default 32,768).
